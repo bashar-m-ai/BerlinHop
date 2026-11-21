@@ -1,0 +1,104 @@
+:root {
+  --red: #cd090d;
+  --black: #212121;
+  --grey: #6b6b6b;
+  --line: #ececec;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--black);
+  background: #fff;
+  overflow: hidden;
+}
+.hidden { display: none !important; }
+
+/* Screen 1: start */
+.start {
+  position: fixed; inset: 0; z-index: 50;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #fff;
+  transition: opacity 0.5s;
+}
+.start.fade { opacity: 0; pointer-events: none; }
+.start-logo { width: 82%; max-width: 360px; }
+.tagline { color: #2b3240; font-size: 18px; margin-top: 10px; }
+
+/* Top bar */
+.topbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(env(safe-area-inset-top) + 12px) 20px 10px;
+  background: #fff;
+}
+.brand { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.brand b { color: var(--red); }
+.demo { font-size: 15px; color: var(--black); }
+
+/* Map fills the screen behind the sheet */
+#map { position: fixed; inset: 0; }
+
+/* Bottom sheets */
+.sheet {
+  position: fixed; left: 8px; right: 8px; z-index: 30;
+  bottom: calc(env(safe-area-inset-bottom) + 8px);
+  background: #fff;
+  border-radius: 22px;
+  padding: 10px 16px 16px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.14);
+  max-height: 70dvh;
+  overflow-y: auto;
+}
+
+/* Plan sheet */
+.field { display: flex; align-items: center; gap: 14px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.grow { flex: 1; }
+.field small { display: block; color: var(--grey); font-size: 13px; }
+.field b { display: block; font-size: 19px; }
+.place b { font-size: 16px; }
+.chev { color: var(--grey); font-size: 20px; }
+.ring { width: 18px; height: 18px; border: 3px solid var(--black); border-radius: 50%; }
+.pin { width: 18px; height: 18px; background: var(--red); border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+.place-icon { width: 36px; height: 36px; border-radius: 50%; background: #fde9e9; display: grid; place-items: center; }
+.radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--red); box-shadow: inset 0 0 0 4px #fff; background: var(--red); }
+
+.btn {
+  width: 100%; margin-top: 16px; padding: 16px;
+  border: 0; border-radius: 14px;
+  background: var(--red); color: #fff;
+  font-size: 20px; font-weight: 700;
+}
+.btn:active { opacity: 0.85; }
+
+/* Result sheet */
+.result-head {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: none; border: 0; padding: 6px 0; text-align: left; color: inherit; font: inherit;
+}
+.mode { background: var(--red); color: #fff; border-radius: 12px; padding: 5px 9px; font-size: 14px; }
+.result-head h2 { flex: 1; margin: 0; font-size: 24px; }
+.arrow { font-size: 22px; transition: transform 0.2s; }
+.arrow.up { transform: rotate(180deg); }
+.time-row { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }
+.total { font-size: 38px; font-weight: 800; color: var(--red); }
+.badge { background: #e3f6e6; color: #1e7a32; font-weight: 700; font-size: 18px; padding: 4px 14px; border-radius: 999px; }
+.compare { display: flex; align-items: center; gap: 12px; margin: 8px 0; font-size: 16px; }
+.compare b { font-size: 17px; }
+.ico { width: 34px; height: 34px; border-radius: 50%; background: #f1f6ee; display: grid; place-items: center; flex-shrink: 0; }
+.legs { list-style: none; padding: 0; margin: 4px 0 0; }
+.legs li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.legs .li-icon { width: 26px; text-align: center; }
+.legs .li-text { flex: 1; }
+.legs .li-text b { display: block; font-size: 16px; }
+.legs .li-text small { color: var(--grey); }
+.legs .li-min { color: var(--red); font-weight: 700; }
+.note { font-size: 12px; color: var(--grey); margin: 10px 0 0; }
+
+/* Labels on the map */
+.stop { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.stop i { width: 14px; height: 14px; border: 3px solid var(--black); border-radius: 50%; background: #fff; }
+.tag-line { background: var(--red); color: #fff; font-weight: 700; font-size: 13px; padding: 3px 8px; border-radius: 8px; }
+.tag-bike { background: #fff; border: 2px solid var(--black); font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 10px; }
+.dest { font-size: 26px; line-height: 1; }
