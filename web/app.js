@@ -1,69 +1,67 @@
-// Berlin Hop — the screen. All routing and decisions happen in the Python backend.
-
+// Berlin Hop: the screen. All routing and decisions happen in the Python backend.
 const $ = (id) => document.getElementById(id);
-// ---------- Icons (drawn as SVG, so they look sharp on the iPhone) ----------
-const svg = (body, extra = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${body}</svg>`;
+
+// ---------- Icons ----------
+const svg = (body, extra = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${body}</svg>`;
 const IC = {
   bike: svg('<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9.5 9h6.5l2.5 7.5"/><path d="M9.5 9l3.5 7.5h-7.5"/><path d="M14.5 5.5h2.5l-1 3.5"/>'),
   tram: svg('<path d="M9 2h6M12 2v3"/><rect x="5" y="5" width="14" height="13" rx="3.5"/><path d="M5 11.5h14"/><path d="M9 21.5l1.5-3.5M15 21.5 13.5 18"/><circle cx="9" cy="14.8" r=".9" fill="currentColor" stroke="none"/><circle cx="15" cy="14.8" r=".9" fill="currentColor" stroke="none"/>'),
   train: svg('<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M9 21.5l1.5-3.5M15 21.5 13.5 18"/><circle cx="9" cy="14.5" r=".9" fill="currentColor" stroke="none"/><circle cx="15" cy="14.5" r=".9" fill="currentColor" stroke="none"/>'),
-  bus: svg('<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 10h16M7 21v-3M17 21v-3"/><circle cx="8" cy="14" r=".9" fill="currentColor" stroke="none"/><circle cx="16" cy="14" r=".9" fill="currentColor" stroke="none"/>'),
+  bus: svg('<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 10h16M7 21v-3M17 21v-3"/>'),
   walk: svg('<circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l2-4 4 3 3 1M11 8l-3 2-1 3"/>'),
   wait: svg('<path d="M6 3h12M12 3v18M9 21h6"/>'),
-  clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
-  plus: svg('<path d="M12 7v10M7 12h10"/>', 'stroke-width="3"'),
+  change: svg('<path d="M7 7h11l-3-3M17 17H6l3 3"/>'),
 };
-const PAIR = `<span class="pair">${IC.bike}<i>+</i>${IC.tram}</span>`;
-const ICON = { bike_tram: PAIR, cycle: IC.bike, transit: IC.tram };
-const LEG_ICON = { bike: IC.bike, push: IC.bike, walk: IC.walk, wait: IC.wait, tram: IC.tram, subway: IC.train, suburban: IC.train, regional: IC.train, express: IC.train, bus: IC.bus, ferry: IC.bus };
-const ANSWER = { faster: "Faster", easier: "Easier", cycle: "Just cycle", transit: "Take public transport" };
+const LEG_ICON = { bike: IC.bike, push: IC.bike, walk: IC.walk, wait: IC.wait, change: IC.change, tram: IC.tram,
+  subway: IC.train, suburban: IC.train, regional: IC.train, express: IC.train, bus: IC.bus, ferry: IC.bus };
 
-const state = { from: null, to: null, plan: null, selected: null };
+const state = { from: null, to: null, focused: "from", plan: null, selected: null };
 
-// ---------- Start screen ----------
-setTimeout(() => $("start").classList.add("fade"), 1400);
+// ---------- Start ----------
+setTimeout(() => $("start").classList.add("fade"), 1200);
 
 // ---------- Map ----------
 const map = new maplibregl.Map({
-  container: "map",
-  style: "https://tiles.openfreemap.org/styles/liberty",
-  center: [13.43, 52.51],
-  zoom: 11.6,
-  attributionControl: { compact: true },
+  container: "map", style: "https://tiles.openfreemap.org/styles/liberty",
+  center: [13.43, 52.51], zoom: 11.6, attributionControl: { compact: true },
 });
+const mapReady = new Promise((resolve) => map.on("load", resolve));
 let markers = [];
-let mapReady = new Promise((resolve) => map.on("load", resolve));
 
-// ---------- Search with suggestions ----------
-function setupSearch(which) {
+// ---------- Search ----------
+let searchTimer;
+for (const which of ["from", "to"]) {
   const input = $(which);
-  const list = $(`${which}-list`);
-  let timer;
-
+  input.addEventListener("focus", () => { state.focused = which; if (input.value.trim().length >= 2) runSearch(which); });
   input.addEventListener("input", () => {
     state[which] = null;
     updateButton();
-    clearTimeout(timer);
-    const q = input.value.trim();
-    if (q.length < 2) { list.classList.add("hidden"); return; }
-    timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-        const places = res.ok ? await res.json() : [];
-        showSuggestions(which, places);
-      } catch { showSuggestions(which, []); }
-    }, 300);
+    clearTimeout(searchTimer);
+    if (input.value.trim().length < 2) { $("suggest").classList.add("hidden"); return; }
+    searchTimer = setTimeout(() => runSearch(which), 300);
   });
 }
 
+async function runSearch(which) {
+  const q = $(which).value.trim();
+  try {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    if (!res.ok) throw new Error();
+    showSuggestions(which, await res.json());
+  } catch {
+    showSuggestions(which, null);
+  }
+}
+
 function showSuggestions(which, places) {
-  const list = $(`${which}-list`);
-  if (!places.length) {
-    list.innerHTML = `<li><small>No match. Try a street name or a stop.</small></li>`;
-  } else {
-    const kind = { stop: "Stop", address: "Address", poi: "Place" };
+  if (state.focused !== which) return;
+  const list = $("suggest");
+  const kind = { stop: "Stop", address: "Address", poi: "Place" };
+  if (places === null) list.innerHTML = `<li class="info">Search is unavailable. Try again.</li>`;
+  else if (!places.length) list.innerHTML = `<li class="info">No matches. Try a street name, landmark or station.</li>`;
+  else {
     list.innerHTML = places.map((p, i) =>
-      `<li data-i="${i}">${p.name}<small>${kind[p.kind] || ""}</small></li>`).join("");
+      `<li role="option" data-i="${i}"><b>${esc(p.name)}</b><small>${kind[p.kind] || ""}</small></li>`).join("");
     list.querySelectorAll("li[data-i]").forEach((li) =>
       li.addEventListener("click", () => choose(which, places[li.dataset.i])));
   }
@@ -73,203 +71,226 @@ function showSuggestions(which, places) {
 function choose(which, place) {
   state[which] = place;
   $(which).value = place.name;
-  $(`${which}-list`).classList.add("hidden");
+  $("suggest").classList.add("hidden");
   $(which).blur();
+  if (which === "from" && !state.to) $("to").focus();
   updateButton();
 }
 
 function updateButton() { $("find").disabled = !(state.from && state.to); }
 
-setupSearch("from");
-setupSearch("to");
-
 $("example").addEventListener("click", () => {
   choose("from", { name: "Storkower Str., Lichtenberg", lat: 52.5262, lon: 13.4856 });
   choose("to", { name: "Graefestraße 10, Kreuzberg", lat: 52.494064, lon: 13.418567 });
+  $("to").blur();
 });
 
 // ---------- Find my route ----------
-$("find").addEventListener("click", async () => {
-  const button = $("find");
+$("find").addEventListener("click", findRoute);
+
+async function findRoute() {
+  const button = $("find"), status = $("plan-status");
   button.disabled = true;
-  button.classList.add("loading");
-  button.textContent = "Checking bikes, trams and timetables…";
-  $("plan-error").classList.add("hidden");
+  button.classList.add("busy");
+  button.textContent = "Finding routes…";
+  setStatus("");
+  const slow = setTimeout(() => setStatus("Still checking routes. This can take a few more seconds."), 5000);
 
   const { from, to } = state;
-  const params = new URLSearchParams({
-    from_lat: from.lat, from_lon: from.lon, from_name: from.name,
-    to_lat: to.lat, to_lon: to.lon, to_name: to.name,
-  });
+  const params = new URLSearchParams({ from_lat: from.lat, from_lon: from.lon, from_name: from.name,
+    to_lat: to.lat, to_lon: to.lon, to_name: to.name });
   try {
     const res = await fetch(`/api/plan?${params}`);
     if (!res.ok) throw new Error("plan failed");
-    showPlan(await res.json());
+    const plan = await res.json();
+    clearTimeout(slow);
+    setStatus("");
+    button.textContent = "Find my route";
+    showPlan(plan);
   } catch {
-    const box = $("plan-error");
-    box.innerHTML = `Couldn't calculate a route right now. <button id="demo-btn">Show the demo trip</button>`;
-    box.classList.remove("hidden");
+    clearTimeout(slow);
+    button.textContent = "Try again";
+    setStatus(`We couldn’t load routes. Please try again. <button id="demo-btn" type="button">Show the demo trip</button>`, true);
     $("demo-btn").addEventListener("click", showDemo);
   } finally {
-    button.classList.remove("loading");
-    button.textContent = "Find my route";
+    button.classList.remove("busy");
     updateButton();
   }
-});
+
+  function setStatus(html, error = false) {
+    status.innerHTML = html;
+    status.classList.toggle("hidden", !html);
+    status.classList.toggle("error", error);
+  }
+}
 
 async function showDemo() {
   const res = await fetch("/api/demo");
   showPlan(await res.json());
 }
 
-// ---------- Show the result ----------
-const LABEL = { fastest: "Fastest", less_cycling: "Less cycling", more_active: "More active", bike_only: "Bike only", transit_only: "Transit only" };
-const REASON = { faster: "Faster", easier: "Easier", cycle: "Just cycle", transit: "Take public transport" };
+// ---------- Result ----------
+function idOf(o) { return o.id || o.type; }
+
+function labelOf(o, options) {
+  if (o.label === "fastest") {
+    const quickest = Math.min(...options.map((x) => x.minutes));
+    return o.minutes <= quickest ? "Fastest" : "Fastest bike + transit";
+  }
+  return { less_cycling: "Less cycling", more_active: "More active", bike_only: "Bike only", transit_only: "Transit only" }[o.label] || "";
+}
 
 function showPlan(plan) {
   state.plan = plan;
   $("plan").classList.add("hidden");
   $("result").classList.remove("hidden");
-  $("mode-label").textContent = plan.demo ? "Demo route" : "Real routes";
+  $("mode-label").textContent = plan.demo ? "Demo route" : "";
+  if (plan.seconds) console.info(`Berlin Hop: calculated in ${plan.seconds} s`, plan.requests || "", "version", document.body.dataset.version);
 
-  const answer = $("answer");
-  answer.textContent = `Recommended: ${REASON[plan.recommendation]}`;
-  answer.className = `answer ${plan.recommendation}`;
+  const problems = plan.problems || {};
+  const combined = problems.combined || problems.bike_tram;
+  const failedOthers = ["cycle", "transit"].some((k) => problems[k] && problems[k].kind === "failed");
+  let missing = "";
+  if (combined && combined.kind === "none") missing = "No bike + transit option found for this trip.";
+  else if ((combined && combined.kind === "failed") || failedOthers) missing = "Some routes couldn’t be loaded.";
+  $("r-missing").textContent = missing;
+  $("r-missing").classList.toggle("hidden", !missing);
+
   $("r-note").textContent = plan.demo
     ? "Demo trip with example times. Not real routing."
-    : "All journeys leave now and count everything until arrival: cycling, waiting, changes and riding. Cycling by BRouter (OpenStreetMap), public transport by VBB. Bike + train is experimental: only trams, U-Bahn and S-Bahn that take bikes."
-      + (plan.seconds ? ` Calculated in ${plan.seconds} s.` : "");
+    : "All routes leave now and count everything until arrival. Cycling: BRouter (OpenStreetMap). Public transport: VBB.";
 
-  const why = plan.problems && (plan.problems.combined || plan.problems.bike_tram);
-  $("r-missing").innerHTML = !why ? ""
-    : why.kind === "none"
-      ? `<b>No bike + train option for this trip.</b> ${why.message}.`
-      : `<b>The bike + train check failed this time.</b> A service didn't answer. Try again in a moment.`;
-  $("r-missing").classList.toggle("hidden", !why);
-
+  closeSteps();
   selectOption(plan.recommended);
 }
 
-function idOf(o) { return o.id || o.type; }
-
 function selectOption(id) {
   const plan = state.plan;
-  const option = plan.options.find((o) => idOf(o) === id) || plan.options[0];
+  const options = plan.options;
+  const option = options.find((o) => idOf(o) === id) || options[0];
   state.selected = idOf(option);
+  const cycle = options.find((o) => o.type === "cycle");
+  const transit = options.find((o) => o.type === "transit");
 
-  $("r-icon").innerHTML = ICON[option.type];
-  $("r-icon").className = `mode ${option.type}`;
-  $("r-title").textContent = option.title;
+  $("r-title").textContent = option.type === "transit" ? "Public transport" : option.title;
   $("r-total").textContent = `${option.minutes} min`;
-  $("r-arrive").textContent = option.arrival ? `arrive ${clock(option.arrival)}` : "";
+  $("r-arrive").textContent = option.arrival ? `Arrive ${clock(option.arrival)}` : "";
+  $("r-cycling").textContent = option.cycling_minutes
+    ? `${option.cycling_minutes} min cycling · ${(option.cycling_metres / 1000).toFixed(1)} km` : "No cycling";
+  $("r-reason").textContent = reasonFor(option, cycle, transit);
 
-  const chips = [];
-  if (option.label && LABEL[option.label]) chips.push(`<span class="chip label">${LABEL[option.label]}</span>`);
-  if (plan.demo) chips.push(`<span class="chip demo">Demo</span>`);
-  else if (option.type !== "cycle") chips.push(option.live ? `<span class="chip live">Live</span>` : `<span class="chip">Timetable</span>`);
-  if (option.experimental && !plan.demo) chips.push(`<span class="chip exp">Experimental</span>`);
-  $("chips").innerHTML = chips.join("");
+  const status = [];
+  if (plan.demo) status.push("Demo");
+  else if (option.type !== "cycle") status.push(option.live ? `<span class="live">Live</span>` : "Timetable");
+  if (option.experimental && !plan.demo) status.push(`<span class="exp">Experimental</span>`);
+  $("r-status").innerHTML = status.join(" · ");
+  $("r-status").classList.toggle("hidden", !status.length);
 
-  $("r-compare").innerHTML = compareLines(option, plan.options);
-  $("r-legs").innerHTML = option.legs.map(legRow).join("");
-  $("r-ticket").classList.toggle("hidden", option.type !== "bike_tram");
-
-  $("options").innerHTML = plan.options.map((o) => `
-    <button class="opt ${idOf(o) === state.selected ? "selected" : ""}" data-id="${idOf(o)}">
-      <span class="best ${idOf(o) === plan.recommended ? "" : "plain"}">${LABEL[o.label] || ""}</span>
-      <span class="o-icon">${ICON[o.type]}</span>
+  $("options").innerHTML = options.map((o) => `
+    <button class="opt" type="button" data-id="${idOf(o)}" aria-pressed="${idOf(o) === state.selected}">
+      ${idOf(o) === plan.recommended ? `<span class="o-rec">Recommended</span>` : ""}
+      <span class="o-label">${labelOf(o, options)}</span>
       <span class="o-min">${o.minutes} min</span>
-      <small>${o.cycling_minutes ? `${o.cycling_minutes} min cycling` : "no cycling"}</small>
-      <small>${o.type === "cycle" ? "&nbsp;" : o.transfers ? `${o.transfers} change` : "no change"}</small>
+      <span class="o-sub">${o.cycling_minutes ? `${o.cycling_minutes} min cycling` : "No cycling"}</span>
     </button>`).join("");
   document.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => selectOption(b.dataset.id)));
+
+  $("r-more").innerHTML = moreLines(option, options);
+  $("r-ticket").classList.toggle("hidden", option.type !== "bike_tram");
+  $("r-legs").innerHTML = option.legs.map(legRow).join("");
 
   drawRoute(option);
 }
 
-function nameOf(o) {
-  if (o.type === "cycle") return "cycling";
-  if (o.type === "transit") return "public transport";
-  return `${LABEL[o.label] ? LABEL[o.label].toLowerCase() + " " : ""}(${o.title.replace("Your bike + ", "bike + ")})`;
+// One reason, next to the total: the honest trade-off against cycling all the way (or transit)
+function reasonFor(option, cycle, transit) {
+  const vs = (other, name) => {
+    const d = option.minutes - other.minutes;
+    return d > 0 ? `${d} min longer than ${name}` : d < 0 ? `${-d} min faster than ${name}` : `same time as ${name}`;
+  };
+  if (option.type === "cycle") {
+    return transit ? `${cap(vs(transit, "public transport"))}` : "Your bike, door to door";
+  }
+  if (option.type === "transit") {
+    return cycle ? `No cycling · ${vs(cycle, "cycling all the way")}` : "No cycling";
+  }
+  if (!cycle) return transit ? cap(vs(transit, "public transport")) : "";
+  const less = cycle.cycling_minutes - option.cycling_minutes;
+  const effort = less > 0 ? `${less} min less cycling` : less < 0 ? `${-less} min more cycling` : "same cycling";
+  return `${cap(effort)} · ${vs(cycle, "cycling all the way")}`;
 }
 
-function compareLines(option, options) {
+// Secondary comparisons, below the cards
+function moreLines(option, options) {
   const lines = [];
-  const row = (icon, html) => lines.push(`<p class="compare"><span class="ico ${icon === "bike" ? "red" : "green"}">${IC[icon === "bike" ? "bike" : "clock"]}</span><span>${html}</span></p>`);
-
-  // Time against cycling and public transport (the honest baselines)
-  for (const other of options.filter((o) => o.type !== "bike_tram" && idOf(o) !== idOf(option))) {
-    const diff = other.minutes - option.minutes;
-    row("clock", diff > 0 ? `<b>${diff} min faster</b> than ${nameOf(other)} (${other.minutes} min)`
-      : diff < 0 ? `<b>${-diff} min slower</b> than ${nameOf(other)} (${other.minutes} min)`
-      : `<b>Same time</b> as ${nameOf(other)}`);
+  const transit = options.find((o) => o.type === "transit");
+  if (transit && option.type !== "transit") {
+    const d = transit.minutes - option.minutes;
+    lines.push(d > 0 ? `<b>${d} min faster</b> than public transport (${transit.minutes} min)`
+      : d < 0 ? `<b>${-d} min slower</b> than public transport (${transit.minutes} min)` : `Same time as public transport`);
   }
-  // Cycling effort against cycling all the way
-  const cycle = options.find((o) => o.type === "cycle");
-  if (cycle && option.type !== "cycle") {
-    const less = cycle.cycling_minutes - option.cycling_minutes;
-    if (option.type === "bike_tram") {
-      row("bike", `<b>${option.cycling_minutes} min cycling</b> (${(option.cycling_metres / 1000).toFixed(1)} km) instead of ${cycle.cycling_minutes} min`);
-    } else if (less > 0) {
-      row("bike", `<b>No cycling</b> instead of ${cycle.cycling_minutes} min`);
-    }
+  if (option.type !== "cycle") {
+    const changes = option.transfers === 0 ? "No changes" : option.transfers === 1 ? "1 change" : `${option.transfers} changes`;
+    lines.push(`<b>${changes}</b> · ${option.wait_minutes} min total waiting`);
   }
-  // Trade-off against the fastest combined trip
   const fastest = options.find((o) => o.label === "fastest");
   if (option.type === "bike_tram" && fastest && idOf(fastest) !== idOf(option)) {
     const later = option.minutes - fastest.minutes;
-    const parts = [later > 0 ? `${later} min later` : later < 0 ? `${-later} min earlier` : "same arrival"];
     const cyc = option.cycling_minutes - fastest.cycling_minutes;
-    parts.push(cyc > 0 ? `${cyc} min more cycling` : `${-cyc} min less cycling`);
-    if (option.transfers < fastest.transfers) parts.push("no change");
+    const parts = [later > 0 ? `${later} min later` : later < 0 ? `${-later} min earlier` : "same arrival",
+      cyc > 0 ? `${cyc} min more cycling` : `${-cyc} min less cycling`];
+    if (option.transfers < fastest.transfers) parts.push("fewer changes");
     if (option.wait_minutes < fastest.wait_minutes) parts.push(`${fastest.wait_minutes - option.wait_minutes} min less waiting`);
-    row("clock", `Compared with the fastest: <b>${parts.join(", ")}</b>`);
+    lines.push(`Compared with the fastest bike + transit: <b>${parts.join(", ")}</b>`);
   }
-  if (option.type !== "cycle") {
-    row("clock", `${option.transfers ? `<b>${option.transfers} change</b>` : "<b>No change</b>"} · waiting ${option.wait_minutes} min in total`);
-  }
-  return lines.join("");
+  return lines.map((l) => `<p>${l}</p>`).join("");
 }
 
 function legRow(leg) {
   let title, sub = "";
-  if (leg.mode === "bike") { title = `Cycle to ${leg.to}`; sub = leg.metres ? `${(leg.metres / 1000).toFixed(1)} km` : ""; }
-  else if (leg.mode === "walk") { title = `Walk to ${leg.to}`; }
-  else if (leg.mode === "push") { title = `Push your bike to ${leg.to}`; }
-  else if (leg.mode === "wait") { title = `Wait for ${leg.line}`; sub = `at ${leg.from} · leaves ${clock(leg.arrival)}`; }
-  else if (leg.mode === "change") { title = `Change to ${leg.line}`; sub = `at ${leg.from}${leg.from_line ? ` (from ${leg.from_line})` : ""} · leaves ${clock(leg.arrival)}`; }
+  if (leg.mode === "bike") { title = `Cycle to ${esc(leg.to)}`; sub = leg.metres ? `${(leg.metres / 1000).toFixed(1)} km` : ""; }
+  else if (leg.mode === "push") title = `Push your bike to ${esc(leg.to)}`;
+  else if (leg.mode === "walk") title = `Walk to ${esc(leg.to)}`;
+  else if (leg.mode === "wait") { title = `Wait for ${esc(leg.line)}`; sub = `Leaves ${clock(leg.arrival)}`; }
+  else if (leg.mode === "change") { title = `Change at ${esc(leg.from)}`; sub = `To ${esc(leg.line)} · leaves ${clock(leg.arrival)}`; }
   else {
-    title = leg.bike_on_board ? `Ride ${leg.line} with your bike` : `Take ${leg.line}`;
-    sub = `${clock(leg.departure)} → get off at ${leg.to}`;
-    if (leg.delay_min) sub += ` · <span class="delay">+${leg.delay_min} min late</span>`;
+    title = leg.bike_on_board ? `Ride ${esc(leg.line)} with your bike` : `Take ${esc(leg.line)}`;
+    sub = `Get off at ${esc(leg.to)}`;
+    if (leg.delay_min) sub += ` · ${leg.delay_min} min late`;
   }
-  const icon = leg.mode === "change" ? "wait" : leg.mode;
-  return `<li class="${leg.mode}"><span class="li-icon ${icon}">${LEG_ICON[icon] || ""}</span>
+  return `<li class="${leg.mode}"><span class="li-icon ${leg.mode}">${LEG_ICON[leg.mode] || ""}</span>
     <span class="li-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>
     <span class="li-min">${leg.minutes} min</span></li>`;
 }
 
+// ---------- Steps toggle ----------
 $("toggle").addEventListener("click", () => {
-  $("r-legs").classList.toggle("hidden");
-  $("r-compare").classList.toggle("hidden");
-  $("arrow").classList.toggle("up");
+  const open = $("r-legs").classList.toggle("hidden") === false;
+  $("toggle").textContent = open ? "Hide steps" : "Show steps";
+  $("toggle").setAttribute("aria-expanded", String(open));
+  if (open) $("r-legs").scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
+function closeSteps() {
+  $("r-legs").classList.add("hidden");
+  $("toggle").textContent = "Show steps";
+  $("toggle").setAttribute("aria-expanded", "false");
+}
 
 $("back").addEventListener("click", () => {
   $("result").classList.add("hidden");
   $("plan").classList.remove("hidden");
-  $("mode-label").textContent = "Prototype";
+  $("mode-label").textContent = "";
   clearRoute();
 });
 
-// ---------- Drawing on the map ----------
+// ---------- Map drawing ----------
 const LEG_STYLE = {
-  subway: { color: "#115d91", width: 6 },
-  suburban: { color: "#008d4f", width: 6 },
-  push: { color: "#8a8a8a", width: 3, dash: [0.4, 1.4] },
   bike: { color: "#212121", width: 4, dash: [0.6, 1.6] },
+  push: { color: "#8a8a8a", width: 3, dash: [0.4, 1.4] },
   walk: { color: "#8a8a8a", width: 3, dash: [0.4, 1.4] },
-  tram: { color: "#cd090d", width: 6 },
+  tram: { color: "#cd090d", width: 4 },
+  subway: { color: "#1956a3", width: 4 },
+  suburban: { color: "#187444", width: 4 },
 };
 
 function clearRoute() {
@@ -284,50 +305,59 @@ function clearRoute() {
 function label(html, lngLat, anchor = "left") {
   const el = document.createElement("div");
   el.innerHTML = html;
-  const m = new maplibregl.Marker({ element: el, anchor }).setLngLat(lngLat).addTo(map);
-  markers.push(m);
+  markers.push(new maplibregl.Marker({ element: el, anchor }).setLngLat(lngLat).addTo(map));
 }
 
 async function drawRoute(option) {
   await mapReady;
   clearRoute();
   const all = [];
-
   option.legs.forEach((leg, i) => {
     if (!leg.coords || leg.coords.length < 2) return;
     all.push(...leg.coords);
-    const style = LEG_STYLE[leg.mode] || { color: "#5b6472", width: 5 };
+    const style = LEG_STYLE[leg.mode] || { color: "#5b6472", width: 4 };
     const id = `leg-${i}`;
     map.addSource(id, { type: "geojson", data: { type: "Feature", geometry: { type: "LineString", coordinates: leg.coords } } });
+    if (!style.dash) {
+      map.addLayer({ id: `${id}-case`, type: "line", source: id, paint: { "line-color": "#ffffff", "line-width": style.width + 3 },
+        layout: { "line-cap": "round", "line-join": "round" } });
+    }
     const paint = { "line-color": style.color, "line-width": style.width };
     if (style.dash) paint["line-dasharray"] = style.dash;
     map.addLayer({ id, type: "line", source: id, paint, layout: { "line-cap": "round", "line-join": "round" } });
 
-    if (leg.line && leg.mode !== "wait") {
-      const first = leg.coords[0];
+    if (leg.line && !["wait", "change"].includes(leg.mode)) {
       const mid = leg.coords[Math.floor(leg.coords.length / 2)];
-      label(`<div class="stop"><i></i>${leg.from}</div>`, first);
-      label(`<div class="tag-line ${leg.mode}">${LEG_ICON[leg.mode] || ""}${leg.line}</div>`, mid, "right");
+      label(`<div class="stop"><i></i>${esc(leg.from)}</div>`, leg.coords[0]);
+      label(`<div class="tag-line ${leg.mode}">${LEG_ICON[leg.mode] || ""}${esc(leg.line)}</div>`, mid, "right");
       if (leg.bike_on_board) label(`<div class="tag-bike">Bike on board</div>`, mid, "top-left");
-      label(`<div class="stop"><i></i>${leg.to}</div>`, leg.coords[leg.coords.length - 1]);
+      label(`<div class="stop"><i></i>${esc(leg.to)}</div>`, leg.coords[leg.coords.length - 1]);
     }
   });
 
-  const { from, to } = state.plan;
+  const from = state.from || state.plan.from, to = state.to || state.plan.to;
   label(`<div class="start-dot"></div>`, [from.lon, from.lat], "center");
-  label(`<div class="stop"><span class="dest-pin">📍</span>${shortName(to.name)}</div>`, [to.lon, to.lat], "bottom-left");
+  label(`<div class="dest"><span class="pinmark"></span>${esc(placeName(to.name))}</div>`, [to.lon, to.lat], "bottom-left");
   all.push([from.lon, from.lat], [to.lon, to.lat]);
 
   const lons = all.map((c) => c[0]), lats = all.map((c) => c[1]);
-  const sheetHeight = $("result").offsetHeight;
+  const sheet = $("result").getBoundingClientRect();
+  const top = $("map").getBoundingClientRect().top + 48 + 24;
   map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
-    padding: { top: 90, bottom: Math.min(sheetHeight + 30, window.innerHeight * 0.6), left: 40, right: 120 },
-    maxZoom: 15, duration: 800,
+    padding: { top, bottom: Math.max(60, window.innerHeight - sheet.top + 16), left: 36, right: 110 },
+    maxZoom: 15, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 700,
   });
 }
 
-// ---------- Small helpers ----------
+// ---------- Helpers ----------
 function clock(iso) {
   return iso ? new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }) : "";
 }
-function shortName(name) { return name.split(",")[0]; }
+function placeName(name) {
+  // "Genslerstraße 66, 13055 Berlin-Hohenschönhausen" -> "Genslerstraße 66"; never just "Berlin"
+  const parts = name.split(",").map((p) => p.trim()).filter(Boolean);
+  const first = parts.find((p) => !/^berlin$/i.test(p) && !/^\d{5}/.test(p)) || name;
+  return first.length > 30 ? first.slice(0, 29) + "…" : first;
+}
+function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }

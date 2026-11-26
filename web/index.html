@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css?v={{VERSION}}">
 </head>
-<body>
+<body data-version="{{VERSION}}">
 
   <section id="start" class="start">
     <img src="assets/logo.png" alt="Berlin Hop" class="start-logo">
@@ -19,62 +19,59 @@
 
   <header class="topbar">
     <span class="brand">Berlin <b>Hop</b></span>
-    <span id="mode-label" class="mode-label">Prototype</span>
+    <span id="mode-label" class="mode-label"></span>
   </header>
 
   <div id="map"></div>
 
-  <!-- Plan a trip -->
+  <!-- Search -->
   <section id="plan" class="sheet">
-    <div class="field" id="from-field">
-      <span class="ring"></span>
-      <label class="grow"><small>From</small>
+    <label class="field" for="from">
+      <span class="ring" aria-hidden="true"></span>
+      <span class="grow"><small>From</small>
         <input id="from" type="text" placeholder="Address or stop" autocomplete="off" enterkeyhint="search">
-      </label>
-    </div>
-    <ul id="from-list" class="suggest hidden"></ul>
-
-    <div class="field" id="to-field">
-      <span class="pin"></span>
-      <label class="grow"><small>To</small>
+      </span>
+    </label>
+    <label class="field" for="to">
+      <span class="pin" aria-hidden="true"></span>
+      <span class="grow"><small>To</small>
         <input id="to" type="text" placeholder="Address or stop" autocomplete="off" enterkeyhint="search">
-      </label>
-    </div>
-    <ul id="to-list" class="suggest hidden"></ul>
+      </span>
+    </label>
+    <ul id="suggest" class="suggest hidden" role="listbox"></ul>
 
-    <button id="example" class="example">Try an example: Lichtenberg → Kreuzberg</button>
+    <button id="example" class="example" type="button">Try an example: Lichtenberg → Kreuzberg</button>
     <p class="leave">Leaving now · with your own bike</p>
-    <button id="find" class="btn" disabled>Find my route</button>
-    <p id="plan-error" class="error hidden"></p>
-    <p class="version">Version {{VERSION}}</p>
+    <button id="find" class="btn" type="button" disabled>Find my route</button>
+    <p id="plan-status" class="status-msg hidden" aria-live="polite"></p>
   </section>
 
   <!-- Result -->
-  <section id="result" class="sheet hidden">
-    <div class="result-top">
-      <button id="back" class="back" aria-label="New trip">‹</button>
-      <span id="answer" class="answer"></span>
-      <span id="chips" class="chips"></span>
-    </div>
-
-    <button id="toggle" class="result-head">
-      <span id="r-icon" class="mode"></span>
+  <section id="result" class="sheet hidden" aria-live="polite">
+    <div class="r-head">
+      <button id="back" class="back" type="button" aria-label="New trip">‹</button>
       <h2 id="r-title"></h2>
-      <span id="arrow" class="arrow">⌄</span>
-    </button>
+    </div>
     <div class="time-row">
       <span id="r-total" class="total"></span>
       <span id="r-arrive" class="arrive"></span>
     </div>
+    <p id="r-cycling" class="r-cycling"></p>
+    <p id="r-reason" class="r-reason"></p>
+    <p id="r-status" class="r-status"></p>
+
     <p id="r-missing" class="missing hidden"></p>
-    <p class="other-title">Compare</p>
-    <div id="options" class="options"></div>
-    <div id="r-compare"></div>
+
+    <p class="section-title">Compare routes</p>
+    <div id="options" class="options" role="group" aria-label="Compare routes"></div>
+    <div id="r-more" class="r-more"></div>
+
+    <p id="r-ticket" class="ticket hidden">A bicycle ticket may be required. You can board with your bike if there’s space.</p>
+
+    <button id="toggle" class="steps-btn" type="button" aria-expanded="false">Show steps</button>
     <ul id="r-legs" class="legs hidden"></ul>
-    <p id="r-ticket" class="ticket hidden">🎫 Bicycle ticket may be required. Carriage subject to available space.</p>
 
     <p id="r-note" class="note"></p>
-    <p class="version">Version {{VERSION}}</p>
   </section>
 
   <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
