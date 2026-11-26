@@ -10,6 +10,7 @@ const IC = {
   bus: svg('<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 10h16M7 21v-3M17 21v-3"/>'),
   walk: svg('<circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l2-4 4 3 3 1M11 8l-3 2-1 3"/>'),
   wait: svg('<path d="M6 3h12M12 3v18M9 21h6"/>'),
+  clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   change: svg('<path d="M7 7h11l-3-3M17 17H6l3 3"/>'),
   pin: svg('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
   flag: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
@@ -182,14 +183,18 @@ function selectOption(id) {
   const cycle = options.find((o) => o.type === "cycle");
   const transit = options.find((o) => o.type === "transit");
   const shortcuts = options.filter((o) => o.type === "bike_tram");
-  const big = shortcuts.length ? shortcuts : options;        // no shortcut: show the normal options big
-  const small = shortcuts.length ? options.filter((o) => o.type !== "bike_tram") : [];
+  // Big cards: the recommended option first (even when it's "Bike only"), then the smart shortcuts.
+  const recommended = options.find((o) => idOf(o) === plan.recommended);
+  let big = shortcuts.length ? [...shortcuts] : [...options];
+  if (recommended && !big.includes(recommended)) big.unshift(recommended);
+  big.sort((a, b) => (idOf(b) === plan.recommended) - (idOf(a) === plan.recommended));
+  const small = options.filter((o) => !big.includes(o));
 
   $("shortcuts").innerHTML = big.map((o) => bigCard(o, options, cycle, transit)).join("");
   $("baseline").innerHTML = small.length ? `<span class="b-title">Compare</span>` + small.map((o) => `
     <button class="pill" type="button" data-id="${idOf(o)}" aria-pressed="${idOf(o) === state.selected}">
       <span class="pill-ico ${o.type}">${MODE_ICON[o.type]}</span>
-      <span>${o.type === "cycle" ? "Cycle only" : "Transit"}</span><b>${o.minutes} min</b>
+      <span>${o.type === "cycle" ? "Cycle only" : o.type === "transit" ? "Transit" : labelOf(o, options)}</span><b>${o.minutes} min</b>
     </button>`).join("") : "";
   document.querySelectorAll(".card, .pill").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.id !== state.selected) { selectOption(b.dataset.id); }
@@ -209,7 +214,6 @@ function bigCard(o, options, cycle, transit) {
   else if (o.type !== "cycle") status.push(o.live ? `<span class="live">Live</span>` : "Timetable");
   if (o.experimental && !state.plan.demo) status.push("Experimental");
   const title = o.type === "bike_tram" ? o.title.replace("Your bike", "Bike") : o.type === "transit" ? "Public transport" : o.title;
-  const changes = o.type === "cycle" ? "" : o.transfers === 0 ? "No changes" : o.transfers === 1 ? "1 change" : `${o.transfers} changes`;
   return `
     <button class="card ${o.type} ${selected ? "selected" : ""}" type="button" data-id="${idOf(o)}" aria-pressed="${selected}">
       <span class="c-top">
@@ -221,13 +225,44 @@ function bigCard(o, options, cycle, transit) {
         <span class="c-title">${esc(title)}</span>
         <span class="c-time"><span class="c-min">${o.minutes}<small> min</small></span><span class="c-arr">Arrive ${clock(o.arrival)}</span></span>
       </span>
-      <span class="c-reason">${reasonFor(o, cycle, transit)}</span>
-      <span class="c-facts">
-        <span>${IC.bike}${o.cycling_minutes ? `${o.cycling_minutes} min · ${(o.cycling_metres / 1000).toFixed(1)} km` : "No cycling"}</span>
-        ${changes ? `<span>${IC.change}${changes}</span>` : ""}
-        ${status.length ? `<span class="c-status">${status.join(" · ")}</span>` : ""}
-      </span>
+      <span class="c-chips">${chipsFor(o, cycle, transit).join("")}</span>
+      ${status.length ? `<span class="c-status">${status.join(" · ")}</span>` : ""}
     </button>`;
+}
+
+// Advantages (green) and trade-offs (amber) as short rounded chips
+function chipsFor(o, cycle, transit) {
+  const good = (icon, text) => `<span class="chip good">${IC[icon] || ""}${text}</span>`;
+  const cost = (icon, text) => `<span class="chip cost">${IC[icon] || ""}${text}</span>`;
+  const plain = (icon, text) => `<span class="chip">${IC[icon] || ""}${text}</span>`;
+  const chips = [];
+  const diff = (other) => other.minutes - o.minutes;
+
+  if (o.type === "cycle") {
+    if (transit && diff(transit) > 0) chips.push(good("clock", `${diff(transit)} min faster than transit`));
+    chips.push(good("bike", "No waiting"));
+    if (o.cycling_metres) chips.push(plain("bike", `${(o.cycling_metres / 1000).toFixed(1)} km`));
+    return chips.slice(0, 3);
+  }
+  // 1. time against cycling all the way (or against transit if there's no cycling route)
+  if (cycle) {
+    const d = diff(cycle);
+    chips.push(d > 0 ? good("clock", `${d} min faster than cycling`) : d < 0 ? cost("clock", `+${-d} min vs cycling`) : plain("clock", "Same time as cycling"));
+  } else if (transit && o.type !== "transit") {
+    const d = diff(transit);
+    if (d > 0) chips.push(good("clock", `${d} min faster than transit`));
+  }
+  // 2. effort
+  if (o.type === "bike_tram" && cycle) {
+    const less = cycle.cycling_minutes - o.cycling_minutes;
+    chips.push(less > 0 ? good("bike", `${less} min less pedalling`) : plain("bike", `${o.cycling_minutes} min cycling`));
+  } else if (o.type === "transit") {
+    chips.push(good("bike", "No cycling"));
+  }
+  // 3. changes or waiting, whichever matters more
+  if (o.wait_minutes >= 8) chips.push(cost("wait", `${o.wait_minutes} min waiting`));
+  else chips.push(o.transfers === 0 ? good("change", "No changes") : plain("change", o.transfers === 1 ? "1 change" : `${o.transfers} changes`));
+  return chips.slice(0, 3);
 }
 
 // One reason, next to the total: the honest trade-off against cycling all the way (or transit)

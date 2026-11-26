@@ -13,7 +13,9 @@ cycling, waiting, changes and riding. So the minutes are directly comparable.
 FASTER_MARGIN = 5          # minutes earlier than the best alternative to count as "faster"
 EASIER_LESS_CYCLING = 10   # at least this many minutes less pedalling ...
 EASIER_SHARE = 2 / 3       # ... or at most two thirds of the cycling
-EASIER_MAX_LATER = 10      # and at most this many minutes later than cycling
+EASIER_MAX_LATER = 10      # and at most this many minutes later than cycling ...
+EASIER_MAX_LATER_SHARE = 0.4  # ... and at most 40% longer than cycling (6 min extra on a 15 min ride)
+EASIER_MIN_RIDE = 15       # less cycling only matters when cycling all the way takes at least 15 min
 
 
 def recommend(cycle: dict | None, transit: dict | None, combined: list[dict]) -> tuple[str, str]:
@@ -29,8 +31,9 @@ def recommend(cycle: dict | None, transit: dict | None, combined: list[dict]) ->
         return "transit", transit["id"]
 
     if cycle:
-        easier = [o for o in combined if _much_less_cycling(o, cycle)
-                  and o["minutes"] <= cycle["minutes"] + EASIER_MAX_LATER]
+        allowed_later = min(EASIER_MAX_LATER, cycle["minutes"] * EASIER_MAX_LATER_SHARE)
+        easier = [o for o in combined if cycle["minutes"] >= EASIER_MIN_RIDE and _much_less_cycling(o, cycle)
+                  and o["minutes"] <= cycle["minutes"] + allowed_later]
         if easier:
             return "easier", min(easier, key=lambda o: (o["minutes"], o["cycling_minutes"]))["id"]
         return "cycle", cycle["id"]

@@ -32,3 +32,17 @@ def test_just_cycle_when_nothing_helps():
 
 def test_no_combination():
     assert recommend(opt("cycle", 22, 22), TRANSIT, []) == ("cycle", "cycle")
+
+
+def test_short_ride_just_cycle():
+    # The real case from the iPhone test: cycling 11 min, shortcuts 17 and 19 min
+    combos = [opt("combo-1", 17, 4), opt("combo-2", 19, 2)]
+    assert recommend(opt("cycle", 11, 11), opt("transit", 24, 0), combos) == ("cycle", "cycle")
+
+
+def test_long_ride_easier_still_works():
+    assert recommend(opt("cycle", 30, 30), opt("transit", 45, 0), [opt("combo-1", 36, 10)]) == ("easier", "combo-1")
+
+
+def test_too_much_extra_time_is_not_easier():
+    assert recommend(opt("cycle", 20, 20), opt("transit", 45, 0), [opt("combo-1", 29, 4)]) == ("cycle", "cycle")
