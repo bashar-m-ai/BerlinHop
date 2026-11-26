@@ -15,11 +15,16 @@
   <section id="start" class="start">
     <img src="assets/logo.png" alt="Berlin Hop" class="start-logo">
     <p class="tagline">A little cycling. A smarter journey.</p>
+    <div class="lang-pick">
+      <button type="button" data-lang="de">Deutsch</button>
+      <button type="button" data-lang="en">English</button>
+    </div>
   </section>
 
   <header class="topbar">
     <img class="brand-logo" src="assets/logo.png" alt="Berlin Hop">
-    <span id="mode-label" class="mode-label"></span>
+    <span class="top-right"><span id="mode-label" class="mode-label"></span>
+      <button id="lang-toggle" class="lang-toggle" type="button">DE</button></span>
   </header>
 
   <div id="map"></div>
@@ -72,7 +77,12 @@
     <div id="shortcuts" class="shortcuts" role="group" aria-label="Smart shortcuts"></div>
     <div id="baseline" class="baseline" role="group" aria-label="Compare"></div>
 
-    <p id="r-ticket" class="ticket hidden">A bicycle ticket may be required. You can board with your bike if there’s space.</p>
+    <div id="r-ticket" class="ticket hidden">
+      <div><b id="t-name"></b><span id="t-price" class="t-price"></span>
+        <small id="t-why"></small>
+        <small>Unless your pass already includes your bike. Board only if there’s space.</small></div>
+      <a id="t-buy" class="t-buy" href="https://apps.apple.com/app/id284971745" target="_blank" rel="noopener">Buy in BVG app</a>
+    </div>
 
     <button id="toggle" class="steps-btn" type="button" aria-expanded="false">Show steps</button>
     <div id="details" class="hidden">
@@ -86,5 +96,6 @@
 
   <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
   <script src="app.js?v={{VERSION}}"></script>
+  <script src="lang.js?v={{VERSION}}"></script>
 </body>
 </html>

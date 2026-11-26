@@ -7,6 +7,7 @@ import asyncio
 from datetime import datetime
 
 import httpx
+import logging
 
 VBB = "https://v6.vbb.transport.rest"
 BROUTER = "https://brouter.de/brouter"
@@ -20,6 +21,7 @@ BIKE_TRANSPORT_ONLY = {
 }
 
 client = httpx.AsyncClient(headers=HEADERS, timeout=20)
+log = logging.getLogger("berlinhop")
 
 # The free bike router rejects several requests at the same time from one server,
 # so we ask it one request at a time and remember answers we already have.
@@ -48,10 +50,34 @@ async def _vbb_get(path, params):
 
 
 async def search_places(query: str) -> list[dict]:
-    return await _vbb_get("/locations", {
-        "query": query, "results": 12, "addresses": "true", "poi": "true",
-        "stops": "true", "fuzzy": "true", "linesOfStops": "false",
-    })
+    """Ask VBB first. If VBB is down or busy, fall back to Photon (OpenStreetMap search, free, no key)."""
+    try:
+        found = await _vbb_get("/locations", {
+            "query": query, "results": 12, "addresses": "true", "poi": "true",
+            "stops": "true", "fuzzy": "true", "linesOfStops": "false",
+        })
+        if found:
+            return found
+    except Exception as error:
+        log.warning("VBB search failed, using Photon: %r", error)
+    return await photon_search(query)
+
+
+async def photon_search(query: str) -> list[dict]:
+    response = await client.get("https://photon.komoot.io/api/", params={
+        "q": query, "limit": 10, "lat": 52.52, "lon": 13.405, "bbox": "12.95,52.30,13.85,52.72",
+    }, timeout=8)
+    response.raise_for_status()
+    places = []
+    for f in response.json().get("features", []):
+        pr, (lon, lat) = f.get("properties", {}), f["geometry"]["coordinates"]
+        street = " ".join(x for x in (pr.get("street") or pr.get("name"), pr.get("housenumber")) if x)
+        name = pr.get("name") if pr.get("name") and not pr.get("housenumber") else street
+        area = pr.get("district") or pr.get("locality") or pr.get("city")
+        label = ", ".join(x for x in (name, area) if x and x != name)
+        places.append({"type": "location", "name": label or name, "latitude": lat, "longitude": lon,
+                       "poi": pr.get("osm_key") not in ("place", "highway", "building") and not pr.get("housenumber")})
+    return places
 
 
 async def bike_stations_near(lat: float, lon: float, metres: int) -> list[dict]:
@@ -83,11 +109,11 @@ def bike_lines(stop: dict) -> list[tuple[str, str]]:
 
 async def journeys(origin: dict, destination: dict, departure: datetime,
                    bike_transport_only: bool = False, bike: bool = False, results: int = 3,
-                   max_transfers: int | None = None) -> list[dict]:
+                   max_transfers: int | None = None, stopovers: bool = False) -> list[dict]:
     """origin/destination: {"id": stop id} or {"lat", "lon", "name"}."""
     params = {
         "departure": departure.isoformat(), "results": results,
-        "polylines": "true", "stopovers": "false", "remarks": "false",
+        "polylines": "true", "stopovers": "true" if stopovers else "false", "remarks": "false",
         "bike": "true" if bike else "false", "walkingSpeed": "normal",
     }
     params.update(_place_params("from", origin))

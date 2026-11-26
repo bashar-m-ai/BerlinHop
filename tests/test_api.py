@@ -43,3 +43,14 @@ def test_health_and_demo():
     assert client.get("/api/health").json() == {"status": "ok"}
     assert client.get("/api/demo").json()["demo"] is True
     assert client.get("/").status_code == 200
+
+
+def test_search_falls_back_when_vbb_fails(monkeypatch):
+    import asyncio
+    from backend import sources
+    async def broken(path, params): raise RuntimeError("VBB down")
+    async def photon(q): return [{"type": "location", "name": "Lohmühlenstraße 65, Alt-Treptow", "latitude": 52.49, "longitude": 13.45}]
+    monkeypatch.setattr(sources, "_vbb_get", broken)
+    monkeypatch.setattr(sources, "photon_search", photon)
+    found = asyncio.run(sources.search_places("Lohmühlenstraße 65"))
+    assert found[0]["name"].startswith("Lohmühlenstraße 65")

@@ -329,3 +329,19 @@ svg { width: 100%; height: 100%; display: block; }
 .think-steps li.done::before { background: var(--green); border-color: var(--green); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .think-bike, .think-tram, .think-steps li.now::before { animation: none; } }
+
+/* Language */
+.lang-pick { display: flex; gap: 10px; margin-top: 28px; }
+.lang-pick button { min-width: 112px; height: 44px; border: 0; border-radius: 999px; background: #f1f1f4; font-size: 15px; font-weight: 700; }
+.lang-pick button.on { background: var(--text); color: #fff; }
+.top-right { display: inline-flex; align-items: center; gap: 8px; }
+.lang-toggle { height: 32px; min-width: 40px; border: 0; border-radius: 999px; background: #f1f1f4; font-size: 13px; font-weight: 750; }
+
+/* Ticket box */
+.ticket { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.ticket::before { content: "🎫"; font-size: 20px; }
+.ticket > div { flex: 1; min-width: 0; }
+.ticket b { font-size: 14px; }
+.t-price { margin-left: 6px; font-weight: 800; color: var(--text); }
+.ticket small { display: block; font-size: 12px; margin-top: 2px; }
+.t-buy { flex-shrink: 0; padding: 9px 12px; border-radius: 12px; background: var(--text); color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; text-align: center; }

@@ -99,7 +99,7 @@ async def build_combined(origin, destination, departure, board, exit_, prefer_li
     at_station = departure + timedelta(seconds=to_station["seconds"])
     found = await sources.journeys({"id": board["id"]}, {"id": exit_["id"]}, at_station + combos.BOARDING_BUFFER,
                                    bike_transport_only=True, bike=True, results=3 if prefer_line else 1,
-                                   max_transfers=combos.MAX_TRANSFERS)
+                                   max_transfers=combos.MAX_TRANSFERS, stopovers=True)
     found = [j for j in found if _public_legs(j) and combos._bike_ok(_public_legs(j))[0]]
     if not found:
         return None
@@ -125,7 +125,33 @@ async def build_combined(origin, destination, departure, board, exit_, prefer_li
         "departure": departure.isoformat(), "arrival": end.isoformat(),
         "live": any(l["live"] for l in ride_legs), "experimental": True,
         "board": board, "exit": exit_, "legs": legs,
+        "bike_ticket": bike_ticket(_public_legs(found[0])),
     }
+
+
+# ---------- Which bike ticket? (VBB rules, 2026 prices) ----------
+# Kurzstrecke: up to 3 stations by U-/S-Bahn (changes allowed) or up to 6 tram stops (no change).
+BIKE_TICKETS = {
+    "short": {"name": "Bike short-trip ticket (Kurzstrecke Fahrrad)", "price": "1.90"},
+    "single": {"name": "Bike single ticket Berlin AB (2 hours)", "price": "2.70"},
+}
+
+
+def bike_ticket(rides):
+    def stops(leg):
+        stopovers = leg.get("stopovers") or []
+        return len(stopovers) - 1 if len(stopovers) >= 2 else None
+
+    counts = [stops(l) for l in rides]
+    products = [(l.get("line") or {}).get("product") for l in rides]
+    short = False
+    if None not in counts:
+        if all(p in ("subway", "suburban") for p in products) and sum(counts) <= 3:
+            short = True
+        elif products == ["tram"] and counts[0] <= 6:
+            short = True
+    kind = "short" if short else "single"
+    return {"kind": kind, "stops": sum(c for c in counts if c) if None not in counts else None, **BIKE_TICKETS[kind]}
 
 
 def _with_steps(vbb_legs, ready_at, bike):

@@ -40,7 +40,7 @@ $("when-time").addEventListener("change", (e) => {
 });
 
 // ---------- Start ----------
-setTimeout(() => $("start").classList.add("fade"), 1200);
+setTimeout(() => $("start").classList.add("fade"), 2600);
 
 // ---------- Map ----------
 const map = new maplibregl.Map({
@@ -292,6 +292,17 @@ function selectOption(id) {
   $("r-strip").innerHTML = strip(option);
   $("r-more").innerHTML = moreLines(option, options);
   $("r-ticket").classList.toggle("hidden", option.type !== "bike_tram");
+  if (option.type === "bike_tram") {
+    const t = option.bike_ticket || { kind: "single", name: "Bike single ticket Berlin AB (2 hours)", price: "2.70" };
+    $("t-name").textContent = `You need: ${t.name}`;
+    $("t-price").textContent = `€${t.price}`;
+    $("t-why").textContent = t.kind === "short"
+      ? `Short trip: ${t.stops} stops, so the cheaper bike ticket is enough.`
+      : "This ride is longer than a short trip, so you need the normal bike ticket.";
+    const android = /Android/i.test(navigator.userAgent);
+    $("t-buy").href = android ? "https://play.google.com/store/apps/details?id=de.eos.uptrade.android.fahrinfo.berlin"
+      : "https://apps.apple.com/app/id284971745";
+  }
   $("r-legs").innerHTML = option.legs.map(legRow).join("");
   drawRoute(option);
 }
@@ -520,3 +531,4 @@ function placeName(name) {
 }
 function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+

@@ -58,7 +58,7 @@ class FakeBerlin:
         return legs
 
     async def journeys(self, origin, destination, departure, bike_transport_only=False, bike=False,
-                       results=3, max_transfers=None):
+                       results=3, max_transfers=None, stopovers=False):
         if self.fail:
             raise RuntimeError("VBB did not answer")
         if not bike_transport_only:
@@ -211,3 +211,16 @@ def test_real_trip_graefestrasse_to_alfred_jung_strasse(monkeypatch):
     assert m13["transfers"] == 0 and m13["board"]["name"] == "S+U Warschauer Str."
     assert any(c["line"] == "M13" for c in result["search"]["same_line"])
     print({o["label"]: (o["title"], o["minutes"], o["cycling_minutes"], o["transfers"]) for o in result["options"]})
+
+
+def test_bike_ticket_rules():
+    from backend.planner import bike_ticket
+    stopovers = lambda n: [{}] * (n + 1)
+    tram = lambda n: {"line": {"product": "tram"}, "stopovers": stopovers(n)}
+    ubahn = lambda n: {"line": {"product": "subway"}, "stopovers": stopovers(n)}
+    assert bike_ticket([tram(6)])["kind"] == "short"
+    assert bike_ticket([tram(7)])["kind"] == "single"
+    assert bike_ticket([ubahn(2), ubahn(1)])["kind"] == "short"     # changes allowed on U/S
+    assert bike_ticket([ubahn(3), ubahn(1)])["kind"] == "single"
+    assert bike_ticket([tram(2), tram(2)])["kind"] == "single"      # tram: no change allowed
+    assert bike_ticket([{"line": {"product": "tram"}}])["kind"] == "single"   # unknown -> safe choice
