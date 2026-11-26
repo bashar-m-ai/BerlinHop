@@ -125,6 +125,44 @@ async def journeys(origin: dict, destination: dict, departure: datetime,
     return (await _vbb_get("/journeys", params)).get("journeys", [])
 
 
+async def line_routes(stop_id: str, departure: datetime, max_trips: int = 6) -> list[dict]:
+    """Follow the lines themselves: which tram / U-Bahn / S-Bahn leave this stop soon, and every stop
+    each one calls at afterwards. Returns [{"line", "product", "stops": [VBB stop, ...]}]."""
+    from urllib.parse import quote
+    data = await _vbb_get(f"/stops/{quote(str(stop_id), safe='')}/departures", {
+        "when": departure.isoformat(), "duration": 30, "results": 30, "remarks": "false", "linesOfStops": "false",
+        "bus": "false", "ferry": "false", "regional": "false", "express": "false",
+    })
+    departures = data.get("departures", []) if isinstance(data, dict) else data
+    seen, picked = set(), []
+    for d in departures:
+        line = d.get("line") or {}
+        key = (line.get("name"), d.get("direction"))
+        if line.get("product") in BIKE_TRANSPORT and d.get("tripId") and key not in seen:
+            seen.add(key)
+            picked.append(d)
+    picked = picked[:max_trips]
+
+    async def trip(d):
+        t = await _vbb_get(f"/trips/{quote(d['tripId'], safe='')}", {"stopovers": "true", "polyline": "false", "remarks": "false"})
+        t = t.get("trip", t) if isinstance(t, dict) else t
+        stops = [so.get("stop") or {} for so in t.get("stopovers") or []]
+        ids = [str(x.get("id")) for x in stops]
+        after = stops[ids.index(str(stop_id)) + 1:] if str(stop_id) in ids else []
+        if not after:   # the boarding stop may be a different platform id: start after the nearest stop instead
+            board = (d.get("stop") or {}).get("location") or {}
+            if board and stops:
+                def dist(x):
+                    loc = x.get("location") or {}
+                    return ((loc.get("latitude", 0) - board.get("latitude", 0)) ** 2 + (loc.get("longitude", 0) - board.get("longitude", 0)) ** 2)
+                i = min(range(len(stops)), key=lambda k: dist(stops[k]))
+                after = stops[i + 1:]
+        return {"line": d["line"]["name"], "product": d["line"]["product"], "stops": after}
+
+    found = await asyncio.gather(*[trip(d) for d in picked], return_exceptions=True)
+    return [f for f in found if not isinstance(f, Exception) and f["stops"]]
+
+
 async def bike_route(start: tuple[float, float], end: tuple[float, float]) -> dict:
     """start/end: (lon, lat). Returns seconds, metres and the line on the map."""
     lonlats = f"{start[0]:.5f},{start[1]:.5f}|{end[0]:.5f},{end[1]:.5f}"
