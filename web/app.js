@@ -11,7 +11,11 @@ const IC = {
   walk: svg('<circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l2-4 4 3 3 1M11 8l-3 2-1 3"/>'),
   wait: svg('<path d="M6 3h12M12 3v18M9 21h6"/>'),
   change: svg('<path d="M7 7h11l-3-3M17 17H6l3 3"/>'),
+  pin: svg('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+  flag: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
 };
+const PAIR = `<span class="pair">${IC.bike}<i>+</i>${IC.tram}</span>`;
+const MODE_ICON = { bike_tram: PAIR, cycle: IC.bike, transit: IC.tram };
 const LEG_ICON = { bike: IC.bike, push: IC.bike, walk: IC.walk, wait: IC.wait, change: IC.change, tram: IC.tram,
   subway: IC.train, suburban: IC.train, regional: IC.train, express: IC.train, bus: IC.bus, ferry: IC.bus };
 
@@ -22,7 +26,7 @@ setTimeout(() => $("start").classList.add("fade"), 1200);
 
 // ---------- Map ----------
 const map = new maplibregl.Map({
-  container: "map", style: "https://tiles.openfreemap.org/styles/liberty",
+  container: "map", style: "https://tiles.openfreemap.org/styles/positron",
   center: [13.43, 52.51], zoom: 11.6, attributionControl: { compact: true },
 });
 const mapReady = new Promise((resolve) => map.on("load", resolve));
@@ -61,7 +65,8 @@ function showSuggestions(which, places) {
   else if (!places.length) list.innerHTML = `<li class="info">No matches. Try a street name, landmark or station.</li>`;
   else {
     list.innerHTML = places.map((p, i) =>
-      `<li role="option" data-i="${i}"><b>${esc(p.name)}</b><small>${kind[p.kind] || ""}</small></li>`).join("");
+      `<li role="option" data-i="${i}"><span class="s-ico ${p.kind}">${p.kind === "stop" ? IC.tram : IC.pin}</span>
+        <span><b>${esc(p.name)}</b><small>${kind[p.kind] || ""}</small></span></li>`).join("");
     list.querySelectorAll("li[data-i]").forEach((li) =>
       li.addEventListener("click", () => choose(which, places[li.dataset.i])));
   }
@@ -173,6 +178,8 @@ function selectOption(id) {
   const transit = options.find((o) => o.type === "transit");
 
   $("r-title").textContent = option.type === "transit" ? "Public transport" : option.title;
+  $("r-icon").innerHTML = MODE_ICON[option.type];
+  $("r-icon").className = `r-icon ${option.type}`;
   $("r-total").textContent = `${option.minutes} min`;
   $("r-arrive").textContent = option.arrival ? `Arrive ${clock(option.arrival)}` : "";
   $("r-cycling").textContent = option.cycling_minutes
@@ -189,6 +196,7 @@ function selectOption(id) {
   $("options").innerHTML = options.map((o) => `
     <button class="opt" type="button" data-id="${idOf(o)}" aria-pressed="${idOf(o) === state.selected}">
       ${idOf(o) === plan.recommended ? `<span class="o-rec">Recommended</span>` : ""}
+      <span class="o-ico ${o.type}">${MODE_ICON[o.type]}</span>
       <span class="o-label">${labelOf(o, options)}</span>
       <span class="o-min">${o.minutes} min</span>
       <span class="o-sub">${o.cycling_minutes ? `${o.cycling_minutes} min cycling` : "No cycling"}</span>
@@ -258,7 +266,7 @@ function legRow(leg) {
     sub = `Get off at ${esc(leg.to)}`;
     if (leg.delay_min) sub += ` · ${leg.delay_min} min late`;
   }
-  return `<li class="${leg.mode}"><span class="li-icon ${leg.mode}">${LEG_ICON[leg.mode] || ""}</span>
+  return `<li class="${leg.mode}"><span class="li-icon ${leg.mode}"><span>${LEG_ICON[leg.mode] || ""}</span></span>
     <span class="li-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>
     <span class="li-min">${leg.minutes} min</span></li>`;
 }
@@ -285,7 +293,7 @@ $("back").addEventListener("click", () => {
 
 // ---------- Map drawing ----------
 const LEG_STYLE = {
-  bike: { color: "#212121", width: 4, dash: [0.6, 1.6] },
+  bike: { color: "#212121", width: 5, dash: [0.1, 1.9], casing: true },
   push: { color: "#8a8a8a", width: 3, dash: [0.4, 1.4] },
   walk: { color: "#8a8a8a", width: 3, dash: [0.4, 1.4] },
   tram: { color: "#cd090d", width: 4 },
@@ -318,7 +326,7 @@ async function drawRoute(option) {
     const style = LEG_STYLE[leg.mode] || { color: "#5b6472", width: 4 };
     const id = `leg-${i}`;
     map.addSource(id, { type: "geojson", data: { type: "Feature", geometry: { type: "LineString", coordinates: leg.coords } } });
-    if (!style.dash) {
+    if (!style.dash || style.casing) {
       map.addLayer({ id: `${id}-case`, type: "line", source: id, paint: { "line-color": "#ffffff", "line-width": style.width + 3 },
         layout: { "line-cap": "round", "line-join": "round" } });
     }
@@ -326,6 +334,10 @@ async function drawRoute(option) {
     if (style.dash) paint["line-dasharray"] = style.dash;
     map.addLayer({ id, type: "line", source: id, paint, layout: { "line-cap": "round", "line-join": "round" } });
 
+    if (leg.mode === "bike" && leg.minutes > 0) {
+      const mid = leg.coords[Math.floor(leg.coords.length / 2)];
+      label(`<div class="bike-bubble">${IC.bike}<span>${leg.minutes} min</span></div>`, mid, "bottom");
+    }
     if (leg.line && !["wait", "change"].includes(leg.mode)) {
       const mid = leg.coords[Math.floor(leg.coords.length / 2)];
       label(`<div class="stop"><i></i>${esc(leg.from)}</div>`, leg.coords[0]);
@@ -336,8 +348,8 @@ async function drawRoute(option) {
   });
 
   const from = state.from || state.plan.from, to = state.to || state.plan.to;
-  label(`<div class="start-dot"></div>`, [from.lon, from.lat], "center");
-  label(`<div class="dest"><span class="pinmark"></span>${esc(placeName(to.name))}</div>`, [to.lon, to.lat], "bottom-left");
+  label(`<div class="start-dot"><span></span></div>`, [from.lon, from.lat], "center");
+  label(`<div class="dest"><span class="dest-pin">${IC.flag}</span><span class="dest-name">${esc(placeName(to.name))}</span></div>`, [to.lon, to.lat], "bottom-left");
   all.push([from.lon, from.lat], [to.lon, to.lat]);
 
   const lons = all.map((c) => c[0]), lats = all.map((c) => c[1]);

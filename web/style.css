@@ -136,3 +136,91 @@ svg { width: 100%; height: 100%; display: block; }
 .dest { display: flex; align-items: flex-end; gap: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 .dest .pinmark { width: 18px; height: 18px; background: var(--red); border: 2px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .start-dot { width: 16px; height: 16px; border: 4px solid var(--text); border-radius: 50%; background: #fff; }
+
+/* =================== Polish pass =================== */
+:root { --red-2: #e8262b; --shadow: 0 10px 30px rgba(20, 20, 30, 0.12), 0 2px 6px rgba(20, 20, 30, 0.06); }
+
+.topbar { background: rgba(255, 255, 255, 0.82); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05); }
+.brand-logo { height: 26px; mix-blend-mode: multiply; }
+.mode-label { background: var(--text); color: #fff; border-radius: 999px; padding: 3px 10px; }
+.mode-label:empty { display: none; }
+
+.sheet { border-radius: 26px; padding-top: 8px; box-shadow: 0 -2px 30px rgba(20, 20, 30, 0.14), 0 1px 3px rgba(0,0,0,.06); }
+.grabber { width: 38px; height: 5px; border-radius: 3px; background: #d9d9de; margin: 0 auto 10px; }
+
+/* From / To as one rounded group with a little dotted connector, like a real maps app */
+.fields { position: relative; background: #f6f6f8; border-radius: 16px; padding: 0 12px; }
+.fields .field { border-bottom: 1px solid #e9e9ee; }
+.fields .field:last-of-type { border-bottom: 0; }
+.connector { position: absolute; left: 19px; top: 37px; height: 30px; border-left: 2px dotted #b9b9c2; }
+.ring { background: #fff; }
+.suggest { margin-top: 6px; border-bottom: 0; }
+.suggest li { flex-direction: row; align-items: center; gap: 12px; padding-left: 4px; border-radius: 12px; border-bottom: 0; }
+.suggest li b, .suggest li small { display: block; }
+.s-ico { width: 32px; height: 32px; padding: 7px; border-radius: 50%; flex-shrink: 0; background: #fde9e9; color: var(--red); }
+.s-ico.stop { background: #e8eefa; color: var(--blue); }
+
+.example { display: inline-flex; align-items: center; margin-top: 10px; padding: 8px 14px; min-height: 38px; border-radius: 999px;
+  background: #fdecec; color: var(--red); font-size: 13.5px; }
+.leave { display: flex; align-items: center; gap: 7px; margin: 10px 2px 12px; }
+.dot-live { width: 8px; height: 8px; border-radius: 50%; background: #2bb24c; box-shadow: 0 0 0 3px rgba(43,178,76,.18); }
+
+.btn { background: linear-gradient(180deg, var(--red-2), var(--red)); border-radius: 16px;
+  box-shadow: 0 8px 20px rgba(205, 9, 13, 0.32), inset 0 1px 0 rgba(255,255,255,.25); transition: transform .12s, box-shadow .12s; }
+.btn:active:not(:disabled) { transform: scale(0.98); box-shadow: 0 4px 10px rgba(205, 9, 13, 0.3); }
+.btn:disabled { box-shadow: none; }
+.btn.busy { background: linear-gradient(90deg, var(--red), var(--red-2), var(--red)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* Result header with a coloured mode badge */
+.back { box-shadow: inset 0 0 0 1px #ececf0; background: #fff; }
+.r-icon { display: inline-flex; align-items: center; justify-content: center; height: 34px; min-width: 34px; padding: 0 8px; border-radius: 11px;
+  background: var(--red); color: #fff; flex-shrink: 0; box-shadow: 0 4px 10px rgba(205,9,13,.25); }
+.r-icon > svg { width: 20px; height: 20px; }
+.r-icon.cycle { background: var(--text); box-shadow: 0 4px 10px rgba(0,0,0,.2); }
+.r-icon.transit { background: #4a5563; box-shadow: none; }
+.pair { display: inline-flex; align-items: center; }
+.pair svg { width: 19px; height: 19px; }
+.pair i { font-style: normal; font-weight: 800; font-size: 12px; margin: 0 2px; }
+.r-cycling { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #f3f3f6; font-size: 14px; }
+.r-status .live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-right: 5px; vertical-align: 1px; }
+
+/* Option cards */
+.opt { border: 0; border-radius: 16px; background: #fff; box-shadow: var(--shadow); padding: 10px 12px; transition: transform .12s; }
+.opt:active { transform: scale(0.97); }
+.opt[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text), var(--shadow); }
+.o-ico { width: 28px; height: 28px; padding: 5px; border-radius: 9px; background: #f3f3f6; color: var(--text); margin-bottom: 4px; display: inline-flex; align-items: center; }
+.o-ico.bike_tram { width: auto; background: #fdecec; color: var(--red); }
+.o-ico .pair svg { width: 16px; height: 16px; }
+.o-ico.transit { color: #4a5563; }
+.o-rec { background: linear-gradient(180deg, var(--red-2), var(--red)); }
+.options { padding-top: 6px; padding-bottom: 14px; }
+
+.ticket { display: flex; gap: 8px; align-items: flex-start; background: #fff8e6; color: #5b4300; border-radius: 14px; }
+.ticket::before { content: "🎫"; }
+.steps-btn { border: 0; background: #f3f3f6; border-radius: 14px; transition: transform .12s; }
+.steps-btn:active { transform: scale(0.98); }
+
+/* Steps: round coloured icon bubbles */
+.legs li { align-items: center; border-top: 0; position: relative; }
+.li-icon { width: 34px; height: 34px; border-radius: 50%; padding: 8px; background: #f3f3f6; margin-top: 0; }
+.li-icon > span { display: block; width: 100%; height: 100%; }
+.li-icon.bike { background: #212121; color: #fff; }
+.li-icon.tram { background: #fdecec; } .li-icon.subway { background: #e8eefa; } .li-icon.suburban { background: #e6f4ec; }
+.legs li:not(:last-child)::after { content: ""; position: absolute; left: 16px; top: 46px; bottom: -8px; border-left: 2px dotted #d0d0d6; }
+.li-min { background: #f6f6f8; border-radius: 999px; padding: 3px 9px; font-size: 13px; }
+
+/* Map markers */
+.bike-bubble { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 5px; border-radius: 999px; background: #212121; color: #fff;
+  font-size: 11.5px; font-weight: 700; box-shadow: 0 3px 8px rgba(0,0,0,.25); white-space: nowrap; }
+.bike-bubble svg { width: 16px; height: 16px; }
+.start-dot { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.3); display: grid; place-items: center; }
+.start-dot span { width: 10px; height: 10px; border-radius: 50%; background: var(--text); }
+.dest { align-items: center; gap: 6px; text-shadow: none; }
+.dest-pin { width: 30px; height: 30px; padding: 7px; border-radius: 50%; background: var(--red); color: #fff; border: 2px solid #fff; box-shadow: 0 3px 10px rgba(205,9,13,.4); }
+.dest-name { background: #fff; padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.tag-line { border-radius: 10px; padding: 4px 8px; }
+.tag-bike { border: 0; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.18); border-radius: 999px; }
+.tag-bike::before { content: "🚲 "; }
+@media (prefers-reduced-motion: reduce) { .btn.busy { animation: none; } .opt, .btn, .steps-btn { transition: none; } }

@@ -18,7 +18,7 @@
   </section>
 
   <header class="topbar">
-    <span class="brand">Berlin <b>Hop</b></span>
+    <img class="brand-logo" src="assets/logo.png" alt="Berlin Hop">
     <span id="mode-label" class="mode-label"></span>
   </header>
 
@@ -26,6 +26,8 @@
 
   <!-- Search -->
   <section id="plan" class="sheet">
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="fields">
     <label class="field" for="from">
       <span class="ring" aria-hidden="true"></span>
       <span class="grow"><small>From</small>
@@ -38,18 +40,22 @@
         <input id="to" type="text" placeholder="Address or stop" autocomplete="off" enterkeyhint="search">
       </span>
     </label>
+    <span class="connector" aria-hidden="true"></span>
+    </div>
     <ul id="suggest" class="suggest hidden" role="listbox"></ul>
 
     <button id="example" class="example" type="button">Try an example: Lichtenberg → Kreuzberg</button>
-    <p class="leave">Leaving now · with your own bike</p>
+    <p class="leave"><span class="dot-live"></span>Leaving now · with your own bike</p>
     <button id="find" class="btn" type="button" disabled>Find my route</button>
     <p id="plan-status" class="status-msg hidden" aria-live="polite"></p>
   </section>
 
   <!-- Result -->
   <section id="result" class="sheet hidden" aria-live="polite">
+    <div class="grabber" aria-hidden="true"></div>
     <div class="r-head">
       <button id="back" class="back" type="button" aria-label="New trip">‹</button>
+      <span id="r-icon" class="r-icon"></span>
       <h2 id="r-title"></h2>
     </div>
     <div class="time-row">
