@@ -22,12 +22,13 @@ def iso(dt):
 class FakeBerlin:
     """connections: {(board_id, exit_id): [(line, product, minutes), ...]}  (two items = one change)"""
 
-    def __init__(self, stations, connections, transit_minutes=45, headway=6, fail=False):
+    def __init__(self, stations, connections, transit_minutes=45, headway=6, fail=False, suggestions=None):
         self.stations = {s["id"]: s for s in stations}
         self.connections = connections
         self.transit_minutes = transit_minutes
         self.headway = headway
         self.fail = fail
+        self.suggestions = suggestions   # what VBB suggests for walking-style questions (None = everything)
 
     def install(self, monkeypatch):
         monkeypatch.setattr(sources, "bike_stations_near", self.nearby)
@@ -65,7 +66,9 @@ class FakeBerlin:
             any_station = next(iter(self.stations.values()))
             return [{"legs": [{"origin": any_station, "destination": any_station, "departure": iso(departure),
                                "arrival": iso(end), "departureDelay": 0, "line": {"name": "U5", "product": "subway"}}]}]
-        pairs = [k for k in self.connections
+        stop_to_stop = origin.get("id") and destination.get("id")
+        allowed = self.connections if (stop_to_stop or self.suggestions is None) else self.suggestions
+        pairs = [k for k in allowed
                  if (origin.get("id") in (None, k[0])) and (destination.get("id") in (None, k[1]))]
         return [{"legs": self._ride(b, e, departure)} for b, e in pairs][:results]
 
@@ -181,3 +184,30 @@ def test_two_different_shortcuts_one_more_one_less_cycling(monkeypatch):
     a, b = found.values()
     assert a["title"] != b["title"]
     assert a["cycling_minutes"] != b["cycling_minutes"]
+
+
+
+def test_real_trip_graefestrasse_to_alfred_jung_strasse(monkeypatch):
+    """Bashar's own trip: cycle to Warschauer Str., M13 straight to Möllendorffstr., cycle home.
+    VBB only suggests the nearby U-Bahn with a change; Berlin Hop must find the direct M13 itself."""
+    graefe = {"name": "Graefestr.", "lat": 52.4941, "lon": 13.4186}
+    alfred = {"name": "Alfred-Jung-Straße", "lat": 52.5195, "lon": 13.4930}
+    kotti = station("u8", "U Kottbusser Tor", 52.4993, 13.4183, subway=True)
+    kotti["lines"] = [{"name": "U8", "product": "subway"}]
+    warschauer = station("w", "S+U Warschauer Str.", 52.5058, 13.4497, tram=True)
+    warschauer["lines"] = [{"name": "M13", "product": "tram"}, {"name": "M10", "product": "tram"}]
+    moellendorff = station("m", "Möllendorffstr./Storkower Str.", 52.5225, 13.4870, tram=True)
+    moellendorff["lines"] = [{"name": "M13", "product": "tram"}]
+    frankfurter = station("f", "U Frankfurter Allee", 52.5146, 13.4752, subway=True)
+    frankfurter["lines"] = [{"name": "U5", "product": "subway"}]
+    FakeBerlin([kotti, warschauer, moellendorff, frankfurter], {
+        ("u8", "f"): [("U8", "subway", 8), ("U5", "subway", 9)],   # what VBB suggests
+        ("w", "m"): [("M13", "tram", 13)],                          # the direct tram
+    }, suggestions={("u8", "f"): None}).install(monkeypatch)
+    result = plan(graefe, alfred)
+    titles = [o["title"] for o in result["options"] if o["type"] == "bike_tram"]
+    assert "Your bike + M13" in titles
+    m13 = next(o for o in result["options"] if o["title"] == "Your bike + M13")
+    assert m13["transfers"] == 0 and m13["board"]["name"] == "S+U Warschauer Str."
+    assert any(c["line"] == "M13" for c in result["search"]["same_line"])
+    print({o["label"]: (o["title"], o["minutes"], o["cycling_minutes"], o["transfers"]) for o in result["options"]})

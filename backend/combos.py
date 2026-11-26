@@ -7,6 +7,10 @@ The search is bounded so it stays fast and polite to the free services:
 
   Phase 1  find candidate stations near the start and near the destination
            (nearest ones + farther "fast line" stations, within a cycling time budget)
+  Phase 1b SAME LINE AT BOTH ENDS: every tram / U-Bahn / S-Bahn line that stops within cycling
+           reach of the start AND of the destination gives a direct ride, no change. With a bike you
+           can cycle a bit farther to reach that line. This finds trips VBB never suggests, because
+           VBB plans as if you were walking.
   Phase 2  ask VBB for real connections from each start station, and to each end station
   Phase 3  estimate every (board, exit) pair, keep a small, varied shortlist
   Phase 4  build the shortlist for real: real cycling routes + the real next departure
@@ -24,15 +28,17 @@ BIKE_SPEED_KMH = 16          # used only for estimates and search radius; real t
 DETOUR = 1.3                 # streets are longer than a straight line
 NORMAL_BUDGET_MIN = 12       # cycling at each end for a normal combined trip   (~3.3 km by road)
 ACTIVE_BUDGET_MIN = 20       # cycling at each end allowed for the "more active" search (~5.3 km by road)
-MAX_START_STATIONS = 5       # stations checked near the start
-MAX_END_STATIONS = 4         # stations checked near the destination
-MAX_BUILT = 6                # full journeys built with real cycling routes
+MAX_START_STATIONS = 3       # stations VBB is asked about near the start
+MAX_END_STATIONS = 3         # stations VBB is asked about near the destination
+MAX_SAME_LINE = 4            # direct "same line at both ends" candidates kept
+MAX_BUILT = 7                # full journeys built with real cycling routes
 MAX_TRANSFERS = 1            # at most one change
 BOARDING_BUFFER = timedelta(minutes=2)   # get the bike onto the platform
 TRANSFER_PENALTY_MIN = 3     # estimate only: a change with a bike costs time and effort
 EXPECTED_WAIT_MIN = 4        # estimate only
 BIKE_PRODUCTS = {"tram", "subway", "suburban"}
 FAST_PRODUCTS = {"subway", "suburban"}
+RIDE_SPEED_KMH = {"tram": 18, "subway": 30, "suburban": 35}   # estimates only
 
 # Alternative rules (Phase 5): aim for TWO different smart shortcuts, one with more cycling and one with
 # less, whenever the real data has them. Never invent one to fill the slot.
@@ -65,10 +71,10 @@ async def search(origin, destination, departure, helpers):
         sources.bike_stations_near(origin["lat"], origin["lon"], radius),
         sources.bike_stations_near(destination["lat"], destination["lon"], radius),
     )
-    starts = _pick_stations([stop(s) | {"products": s.get("products") or {}} for s in near_start],
-                            origin, MAX_START_STATIONS)
-    ends = _pick_stations([stop(s) | {"products": s.get("products") or {}} for s in near_end],
-                          destination, MAX_END_STATIONS)
+    start_pool = [stop(s) | {"products": s.get("products") or {}, "lines": sources.bike_lines(s)} for s in near_start]
+    end_pool = [stop(s) | {"products": s.get("products") or {}, "lines": sources.bike_lines(s)} for s in near_end]
+    starts = _pick_stations(start_pool, origin, MAX_START_STATIONS)
+    ends = _pick_stations(end_pool, destination, MAX_END_STATIONS)
     report["start_stations"] = [_station_info(s, origin) for s in starts]
     report["end_stations"] = [_station_info(s, destination) for s in ends]
 
@@ -102,6 +108,17 @@ async def search(origin, destination, departure, helpers):
             pairs[key] = {"board": board, "exit": exit_, "lines": [l["line"]["name"] for l in public],
                           "transfers": len(public) - 1, "ride_min": round(ride), "ok": ok, "why": why}
 
+    # ---------- Phase 1b: same line near both ends (direct ride, Berlin Hop's own search) ----------
+    same_line = _same_line_pairs(start_pool, end_pool, origin, destination)
+    report["same_line"] = [{"line": c["lines"][0], "board": c["board"]["name"], "exit": c["exit"]["name"],
+                            "est_total_min": c["est_total_min"]} for c in same_line]
+    for c in same_line:
+        key = (c["board"]["id"], c["exit"]["id"])
+        if key not in pairs:
+            pairs[key] = c
+        else:
+            pairs[key]["prefer_line"] = c["lines"][0]
+
     if not pairs:
         if failures and len(failures) == len(found):
             raise RuntimeError(str(failures[0]) or "VBB did not answer")
@@ -110,6 +127,8 @@ async def search(origin, destination, departure, helpers):
 
     # ---------- Phase 3: estimate every pair, keep a varied shortlist ----------
     for p in pairs.values():
+        if p.get("source") == "same line":
+            continue                        # already estimated
         p["est_cycle_min"] = round(_est_bike_min(origin, p["board"]) + _est_bike_min(p["exit"], destination))
         p["est_total_min"] = round(p["est_cycle_min"] + EXPECTED_WAIT_MIN + p["ride_min"]
                                    + TRANSFER_PENALTY_MIN * p["transfers"])
@@ -130,7 +149,8 @@ async def search(origin, destination, departure, helpers):
     built = []
     for p in shortlist:
         try:
-            option = await helpers["build"](origin, destination, departure, p["board"], p["exit"])
+            option = await helpers["build"](origin, destination, departure, p["board"], p["exit"],
+                                            prefer_line=p.get("prefer_line"))
         except Exception as error:
             p["status"] = f"build failed: {error}"
             continue
@@ -183,6 +203,39 @@ def _pick_stations(stations, point, limit):
     return picked
 
 
+def _same_line_pairs(start_pool, end_pool, origin, destination):
+    """Lines that stop within cycling reach of BOTH ends: board where it's quickest to cycle to,
+    get off where it's quickest to cycle from. Estimated only; the real trip is built later."""
+    reach = budget_radius_m(ACTIVE_BUDGET_MIN)
+    best_start, best_end = {}, {}
+    for s in start_pool:
+        if _metres(origin, s) <= reach:
+            for line in s["lines"]:
+                if line not in best_start or _metres(origin, s) < _metres(origin, best_start[line]):
+                    best_start[line] = s
+    for e in end_pool:
+        if _metres(destination, e) <= reach:
+            for line in e["lines"]:
+                if line not in best_end or _metres(destination, e) < _metres(destination, best_end[line]):
+                    best_end[line] = e
+    found = []
+    direct_bike = _est_bike_min(origin, destination)
+    for line in set(best_start) & set(best_end):
+        board, exit_ = best_start[line], best_end[line]
+        if board["id"] == exit_["id"] or _metres(board, exit_) < 800:
+            continue
+        cycle_min = _est_bike_min(origin, board) + _est_bike_min(exit_, destination)
+        ride_min = _metres(board, exit_) * DETOUR / 1000 / RIDE_SPEED_KMH[line[1]] * 60
+        if cycle_min >= direct_bike:           # cycling to and from the line is longer than just cycling
+            continue
+        found.append({"board": board, "exit": exit_, "lines": [line[0]], "transfers": 0,
+                      "ride_min": round(ride_min), "ok": True, "why": "", "source": "same line",
+                      "prefer_line": line[0], "est_cycle_min": round(cycle_min),
+                      "est_total_min": round(cycle_min + EXPECTED_WAIT_MIN + ride_min), "status": "estimated"})
+    found.sort(key=lambda c: c["est_total_min"])
+    return found[:MAX_SAME_LINE]
+
+
 def _fast(station):
     return any(station["products"].get(p) for p in FAST_PRODUCTS)
 
@@ -219,6 +272,8 @@ def _shortlist(usable, limit):
 
     for p in by_total[:3]:
         add(p)
+    for p in [p for p in by_total if p.get("source") == "same line"][:2]:   # direct same-line rides
+        add(p)
     add(min(usable, key=lambda p: (p["est_cycle_min"], p["est_total_min"])))
     active = [p for p in usable if p["est_total_min"] <= best + ACTIVE_MAX_LATER + 3]
     if active:
@@ -235,7 +290,7 @@ def _shortlist(usable, limit):
 
 def _choose(built):
     options = [p["option"] for p in built]
-    fastest = min(options, key=lambda o: (o["minutes"], o["cycling_minutes"]))
+    fastest = min(options, key=lambda o: (o["minutes"], o["transfers"], o["cycling_minutes"]))
     fastest["label"] = "fastest"
     chosen = [fastest]
 
@@ -272,7 +327,8 @@ def _choose(built):
 
 
 def _candidate_info(p):
-    info = {"board": p["board"]["name"], "exit": p["exit"]["name"], "lines": " + ".join(p["lines"]),
+    info = {"source": p.get("source", "vbb suggestion"),
+            "board": p["board"]["name"], "exit": p["exit"]["name"], "lines": " + ".join(p["lines"]),
             "transfers": p["transfers"], "est_total_min": p.get("est_total_min"),
             "est_cycle_min": p.get("est_cycle_min"), "status": p["status"]}
     if "option" in p:

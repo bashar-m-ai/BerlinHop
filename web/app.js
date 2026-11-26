@@ -200,6 +200,7 @@ function selectOption(id) {
     if (b.dataset.id !== state.selected) { selectOption(b.dataset.id); }
   }));
 
+  $("r-strip").innerHTML = strip(option);
   $("r-more").innerHTML = moreLines(option, options);
   $("r-ticket").classList.toggle("hidden", option.type !== "bike_tram");
   $("r-legs").innerHTML = option.legs.map(legRow).join("");
@@ -225,9 +226,11 @@ function bigCard(o, options, cycle, transit) {
         <span class="c-title">${esc(title)}</span>
         <span class="c-time"><span class="c-min">${o.minutes}<small> min</small></span><span class="c-arr">Arrive ${clock(o.arrival)}</span></span>
       </span>
-      ${strip(o)}
-      ${compareLine(o, cycle, transit)}
-      <span class="c-chips">${facts(o).join("")}</span>
+      <span class="c-reason">${reasonFor(o, cycle, transit)}</span>
+      <span class="c-facts">
+        <span>${IC.bike}${o.cycling_minutes ? `${o.cycling_minutes} min · ${(o.cycling_metres / 1000).toFixed(1)} km` : "No cycling"}</span>
+        ${o.type === "cycle" ? "" : `<span>${IC.change}${o.transfers === 0 ? "No changes" : o.transfers === 1 ? "1 change" : `${o.transfers} changes`}</span>`}
+      </span>
       ${status.length ? `<span class="c-status">${status.join(" · ")}</span>` : ""}
     </button>`;
 }

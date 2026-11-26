@@ -57,11 +57,20 @@ async def search_places(query: str) -> list[dict]:
 async def bike_stations_near(lat: float, lon: float, metres: int) -> list[dict]:
     """Tram, U-Bahn and S-Bahn stops within `metres` of a point, nearest first."""
     found = await _vbb_get("/locations/nearby", {
-        "latitude": lat, "longitude": lon, "distance": metres, "results": 60,
-        "stops": "true", "poi": "false", "linesOfStops": "false",
+        "latitude": lat, "longitude": lon, "distance": metres, "results": 150,
+        "stops": "true", "poi": "false", "linesOfStops": "true",
     })
     return [s for s in found
             if any((s.get("products") or {}).get(p) for p in BIKE_TRANSPORT)]
+
+
+def bike_lines(stop: dict) -> list[tuple[str, str]]:
+    """(line name, product) for the tram / U-Bahn / S-Bahn lines that serve this stop."""
+    out = []
+    for line in stop.get("lines") or []:
+        if line.get("product") in BIKE_TRANSPORT and line.get("name"):
+            out.append((line["name"], line["product"]))
+    return out
 
 
 async def journeys(origin: dict, destination: dict, departure: datetime,

@@ -93,16 +93,20 @@ async def _transit(origin, destination, departure):
 
 # ---------- 3. one combined journey for a given (board, exit) station pair ----------
 
-async def build_combined(origin, destination, departure, board, exit_):
+async def build_combined(origin, destination, departure, board, exit_, prefer_line=None):
     to_station = await sources.bike_route(_lonlat(origin), _lonlat(board))
     from_station = await sources.bike_route(_lonlat(exit_), _lonlat(destination))
     at_station = departure + timedelta(seconds=to_station["seconds"])
     found = await sources.journeys({"id": board["id"]}, {"id": exit_["id"]}, at_station + combos.BOARDING_BUFFER,
-                                   bike_transport_only=True, bike=True, results=1,
+                                   bike_transport_only=True, bike=True, results=3 if prefer_line else 1,
                                    max_transfers=combos.MAX_TRANSFERS)
     found = [j for j in found if _public_legs(j) and combos._bike_ok(_public_legs(j))[0]]
     if not found:
         return None
+    if prefer_line:   # the direct ride on the line we were looking for, if VBB offers it
+        direct = [j for j in found if [l["line"]["name"] for l in _public_legs(j)] == [prefer_line]]
+        if direct:
+            found = direct
 
     ride_legs, wait, transfers = _with_steps(found[0]["legs"], at_station, bike=True)
     ride_end = _time(found[0]["legs"][-1]["arrival"])

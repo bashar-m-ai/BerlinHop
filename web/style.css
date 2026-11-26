@@ -303,3 +303,4 @@ svg { width: 100%; height: 100%; display: block; }
 .seg.bus, .seg.regional { background: #6b7280; }
 .c-compare { font-size: 14px; font-weight: 700; }
 .c-compare.good { color: #17692f; } .c-compare.cost { color: #a14f00; }
+.r-strip { margin-top: 12px; }
