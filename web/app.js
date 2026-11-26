@@ -54,7 +54,15 @@ let markers = [];
 let searchTimer;
 for (const which of ["from", "to"]) {
   const input = $(which);
-  input.addEventListener("focus", () => { state.focused = which; if (input.value.trim().length >= 2) runSearch(which); });
+  input.addEventListener("focus", () => {
+    state.focused = which;
+    $("plan").classList.add("searching");          // calm search mode: only the fields and the results
+    $("plan").scrollTop = 0;
+    if (input.value.trim().length >= 2) runSearch(which);
+  });
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (!["from", "to"].includes(document.activeElement?.id)) $("plan").classList.remove("searching");
+  }, 250));
   input.addEventListener("input", () => {
     state[which] = null;
     updateButton();
@@ -105,6 +113,7 @@ function choose(which, place) {
   $(which).value = place.name;
   $("suggest").classList.add("hidden");
   $(which).blur();
+  if (which === "to" || state.to) $("plan").classList.remove("searching");
   if (which === "from" && !state.to) $("to").focus();
   updateButton();
 }

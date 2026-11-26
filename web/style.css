@@ -349,7 +349,13 @@ svg { width: 100%; height: 100%; display: block; }
 .c-label.relaxed { background: #f3ecfb; color: #6b3fa0; }
 
 /* Smooth search: the list keeps one size while open, and fades instead of jumping */
-.suggest:not(.hidden) { height: 232px; max-height: 232px; }
+/* Search mode: while typing, only the From/To fields and the results show. One calm change on tap, then nothing jumps. */
+#plan.searching .example, #plan.searching .when, #plan.searching .leave, #plan.searching #find,
+#plan.searching #plan-status, #plan.searching #thinking { display: none; }
+#plan.searching { min-height: 62dvh; }
+#plan.searching .suggest { max-height: 46dvh; }
+.suggest li { justify-content: flex-start; text-align: left; }
 .suggest { transition: opacity .15s ease; }
 .suggest.loading { opacity: .55; }
 .c-label.extra { background: #f1f1f4; color: #444; }
+.show-all { width: 100%; height: 48px; margin: 4px 0 10px; border: 1.5px dashed #cfcfd6; border-radius: 16px; background: #fff; font-size: 15px; font-weight: 700; color: var(--text); }
