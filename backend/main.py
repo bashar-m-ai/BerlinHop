@@ -1,13 +1,28 @@
 import os
+import time
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import sources
+from .demo import DEMO_PLAN
+from .planner import plan_trip
+
 WEB_FOLDER = Path(__file__).parent.parent / "web"
+BERLIN = ZoneInfo("Europe/Berlin")
 
 app = FastAPI(title="Berlin Hop")
+_cache: dict[str, tuple[float, object]] = {}
+
+
+def _cached(key: str, seconds: int):
+    hit = _cache.get(key)
+    return hit[1] if hit and time.time() - hit[0] < seconds else None
 
 
 @app.get("/api/health")
@@ -15,9 +30,55 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/api/search")
+async def search(q: str = Query(min_length=2, max_length=80)):
+    key = f"search:{q.lower().strip()}"
+    if (hit := _cached(key, 3600)) is not None:
+        return hit
+    try:
+        found = await sources.search_places(q)
+    except Exception:
+        return JSONResponse({"error": "Search is not available right now"}, status_code=502)
+    places = []
+    for item in found:
+        lat = item.get("latitude") or (item.get("location") or {}).get("latitude")
+        lon = item.get("longitude") or (item.get("location") or {}).get("longitude")
+        if lat is None or lon is None:
+            continue
+        name = (item.get("name") or item.get("address") or "").replace(" (Berlin)", "")
+        kind = "stop" if item.get("type") in ("stop", "station") else "poi" if item.get("poi") else "address"
+        places.append({"name": name, "lat": lat, "lon": lon, "kind": kind})
+    _cache[key] = (time.time(), places)
+    return places
+
+
+@app.get("/api/plan")
+async def plan(
+    from_lat: float, from_lon: float, from_name: str,
+    to_lat: float, to_lon: float, to_name: str,
+):
+    departure = datetime.now(BERLIN).replace(second=0, microsecond=0)
+    key = f"plan:{from_lat:.4f},{from_lon:.4f}:{to_lat:.4f},{to_lon:.4f}:{departure:%H%M}"
+    if (hit := _cached(key, 60)) is not None:
+        return hit
+    origin = {"lat": from_lat, "lon": from_lon, "name": from_name}
+    destination = {"lat": to_lat, "lon": to_lon, "name": to_name}
+    try:
+        result = await plan_trip(origin, destination, departure)
+    except Exception:
+        return JSONResponse({"error": "No route could be calculated right now"}, status_code=502)
+    _cache[key] = (time.time(), result)
+    return result
+
+
+@app.get("/api/demo")
+def demo():
+    return DEMO_PLAN
+
+
 app.mount("/", StaticFiles(directory=WEB_FOLDER, html=True), name="web")
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run("backend.main:app", host="0.0.0.0", port=port)

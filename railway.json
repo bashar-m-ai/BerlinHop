@@ -1,7 +1,7 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
   "deploy": {
-    "startCommand": "python backend/main.py",
+    "startCommand": "python -m backend.main",
     "healthcheckPath": "/api/health"
   }
 }

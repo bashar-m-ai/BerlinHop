@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Berlin Hop</title>
   <link rel="apple-touch-icon" href="assets/icon.png">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
@@ -11,59 +12,65 @@
 </head>
 <body>
 
-  <!-- Screen 1: start -->
   <section id="start" class="start">
     <img src="assets/logo.png" alt="Berlin Hop" class="start-logo">
     <p class="tagline">A little cycling. A smarter journey.</p>
   </section>
 
-  <!-- Screen 2–4: the app -->
   <header class="topbar">
     <span class="brand">Berlin <b>Hop</b></span>
-    <span class="demo">Demo route</span>
+    <span id="mode-label" class="mode-label">Prototype</span>
   </header>
 
   <div id="map"></div>
 
-  <!-- Bottom sheet A: plan the trip -->
+  <!-- Plan a trip -->
   <section id="plan" class="sheet">
-    <div class="field">
+    <div class="field" id="from-field">
       <span class="ring"></span>
-      <div class="grow"><small>From</small><b>Möllendorffstraße</b></div>
-      <span class="chev">⌄</span>
+      <label class="grow"><small>From</small>
+        <input id="from" type="text" placeholder="Address or stop" autocomplete="off" enterkeyhint="search">
+      </label>
     </div>
-    <div class="field">
+    <ul id="from-list" class="suggest hidden"></ul>
+
+    <div class="field" id="to-field">
       <span class="pin"></span>
-      <div class="grow"><small>To</small><b>Graefestraße</b></div>
-      <span class="chev">⌄</span>
+      <label class="grow"><small>To</small>
+        <input id="to" type="text" placeholder="Address or stop" autocomplete="off" enterkeyhint="search">
+      </label>
     </div>
-    <div class="field place">
-      <span class="place-icon">🍴</span>
-      <div class="grow"><b>Restaurant on Graefestraße</b><small>Kreuzberg</small></div>
-      <span class="radio"></span>
-    </div>
-    <button id="find" class="btn">Find my route</button>
+    <ul id="to-list" class="suggest hidden"></ul>
+
+    <button id="example" class="example">Try an example: Lichtenberg → Kreuzberg</button>
+    <p class="leave">🕒 Leaving now · your own bike</p>
+    <button id="find" class="btn" disabled>Find my route</button>
+    <p id="plan-error" class="error hidden"></p>
   </section>
 
-  <!-- Bottom sheet B: the result -->
+  <!-- Result -->
   <section id="result" class="sheet hidden">
+    <div class="result-top">
+      <button id="back" class="back" aria-label="New trip">‹</button>
+      <span id="answer" class="answer"></span>
+      <span id="chips" class="chips"></span>
+    </div>
+
     <button id="toggle" class="result-head">
-      <span class="mode">🚲+🚋</span>
-      <h2>Your bike + M13</h2>
+      <span id="r-icon" class="mode"></span>
+      <h2 id="r-title"></h2>
       <span id="arrow" class="arrow">⌄</span>
     </button>
     <div class="time-row">
-      <span id="total" class="total"></span>
-      <span id="label" class="badge"></span>
+      <span id="r-total" class="total"></span>
+      <span id="r-arrive" class="arrive"></span>
     </div>
+    <div id="r-compare"></div>
+    <ul id="r-legs" class="legs hidden"></ul>
 
-    <div id="summary">
-      <p class="compare"><span class="ico">🕒</span><span id="vs-transit"></span></p>
-      <p class="compare"><span class="ico">🚲</span><span id="vs-cycling"></span></p>
-    </div>
-
-    <ul id="legs" class="legs hidden"></ul>
-    <p class="note">Demo data · not real routing yet</p>
+    <p class="other-title">Compare</p>
+    <div id="options" class="options"></div>
+    <p id="r-note" class="note"></p>
   </section>
 
   <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
