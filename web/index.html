@@ -8,7 +8,7 @@
   <title>Berlin Hop</title>
   <link rel="apple-touch-icon" href="assets/icon.png">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v={{VERSION}}">
 </head>
 <body>
 
@@ -46,6 +46,7 @@
     <p class="leave">Leaving now · with your own bike</p>
     <button id="find" class="btn" disabled>Find my route</button>
     <p id="plan-error" class="error hidden"></p>
+    <p class="version">Version {{VERSION}}</p>
   </section>
 
   <!-- Result -->
@@ -72,9 +73,10 @@
     <p class="other-title">Compare</p>
     <div id="options" class="options"></div>
     <p id="r-note" class="note"></p>
+    <p class="version">Version {{VERSION}}</p>
   </section>
 
   <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v={{VERSION}}"></script>
 </body>
 </html>

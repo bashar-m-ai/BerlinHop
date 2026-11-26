@@ -6,8 +6,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import uvicorn
-from fastapi import FastAPI, Query
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import sources
@@ -18,7 +18,23 @@ WEB_FOLDER = Path(__file__).parent.parent / "web"
 BERLIN = ZoneInfo("Europe/Berlin")
 logging.basicConfig(level=logging.INFO)
 
+# Each deploy gets its own version (Railway gives us the Git commit), so phones never keep old files
+VERSION = (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or str(int(time.time())))[:7]
+
 app = FastAPI(title="Berlin Hop")
+
+
+@app.middleware("http")
+async def no_stale_files(request: Request, call_next):
+    response = await call_next(request)
+    if not request.url.path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return response
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return (WEB_FOLDER / "index.html").read_text(encoding="utf-8").replace("{{VERSION}}", VERSION)
 _cache: dict[str, tuple[float, object]] = {}
 
 
