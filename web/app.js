@@ -317,6 +317,7 @@ function selectOption(id) {
 
   $("r-strip").innerHTML = strip(option);
   $("r-more").innerHTML = moreLines(option, options);
+  $("r-legs").after($("r-more"));
   $("r-ticket").classList.toggle("hidden", option.type !== "bike_tram");
   if (option.type === "bike_tram") {
     const t = option.bike_ticket || { kind: "single", name: "Bike single ticket Berlin AB (2 hours)", price: "2.70" };
@@ -418,29 +419,30 @@ function reasonFor(option, cycle, transit) {
 }
 
 // Secondary comparisons, below the cards
+// Short, colourful summary chips at the end of the steps
 function moreLines(option, options) {
-  const lines = [];
+  const chips = [];
+  const chip = (cls, txt) => chips.push(`<span class="mc ${cls}">${txt}</span>`);
   const transit = options.find((o) => o.type === "transit");
   if (transit && option.type !== "transit") {
     const d = transit.minutes - option.minutes;
-    lines.push(d > 0 ? `<b>${d} min faster</b> than public transport (${transit.minutes} min)`
-      : d < 0 ? `<b>${-d} min slower</b> than public transport (${transit.minutes} min)` : `Same time as public transport`);
+    if (d > 0) chip("good", `⚡ ${d} min faster than transit`);
+    else if (d < 0) chip("meh", `${-d} min slower than transit`);
   }
   if (option.type !== "cycle") {
-    const changes = option.transfers === 0 ? "No changes" : option.transfers === 1 ? "1 change" : `${option.transfers} changes`;
-    lines.push(`<b>${changes}</b> · ${option.wait_minutes} min total waiting`);
+    chip(option.transfers === 0 ? "good" : "info", option.transfers === 0 ? "✓ No changes"
+      : option.transfers === 1 ? "↔ 1 change" : `↔ ${option.transfers} changes`);
+    if (option.wait_minutes) chip("info", `⏱ ${option.wait_minutes} min waiting`);
   }
   const fastest = options.find((o) => o.label === "fastest");
   if (option.type === "bike_tram" && fastest && idOf(fastest) !== idOf(option)) {
     const later = option.minutes - fastest.minutes;
-    const cyc = option.cycling_minutes - fastest.cycling_minutes;
-    const parts = [later > 0 ? `${later} min later` : later < 0 ? `${-later} min earlier` : "same arrival",
-      cyc > 0 ? `${cyc} min more cycling` : `${-cyc} min less cycling`];
-    if (option.transfers < fastest.transfers) parts.push("fewer changes");
-    if (option.wait_minutes < fastest.wait_minutes) parts.push(`${fastest.wait_minutes - option.wait_minutes} min less waiting`);
-    lines.push(`Compared with the fastest bike + transit: <b>${parts.join(", ")}</b>`);
+    const cyc = fastest.cycling_minutes - option.cycling_minutes;
+    if (later > 0) chip("meh", `${later} min later than fastest`);
+    if (cyc > 0) chip("good", `🚲 ${cyc} min less cycling`);
+    if (cyc < 0) chip("active", `💪 ${-cyc} min more cycling`);
   }
-  return lines.map((l) => `<p>${l}</p>`).join("");
+  return chips.join("");
 }
 
 function legRow(leg, start) {
@@ -457,7 +459,7 @@ function legRow(leg, start) {
   }
   return `<li class="${leg.mode}"><span class="li-icon ${leg.mode}"><span>${LEG_ICON[leg.mode] || ""}</span></span>
     <span class="li-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>
-    <span class="li-min">${start ? `<b>${hhmm(start)}</b>` : ""}${leg.minutes} min</span></li>`;
+    <span class="li-min">${start ? `<b>${hhmm(start)}</b>` : ""}<small>${leg.minutes} min</small></span></li>`;
 }
 
 // ---------- Steps toggle ----------

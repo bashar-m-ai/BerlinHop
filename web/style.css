@@ -382,3 +382,21 @@ svg { width: 100%; height: 100%; display: block; }
 .c-when { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 4px; }
 .li-min { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .li-min b { font-size: 14px; color: var(--text); }
+
+/* Clear times in the steps: big clock time, small duration under it */
+.legs .li-min { background: none !important; padding: 0 !important; min-width: 58px; }
+.legs .li-min b { font-size: 17px; font-weight: 800; color: var(--text); }
+.legs .li-min small { font-size: 12px; font-weight: 600; color: var(--muted); }
+.legs li.arrive .li-min b { color: var(--red, #cd090d); }
+#details .r-more { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* Summary chips at the end of the steps */
+.r-more { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.mc { font-size: 12.5px; font-weight: 700; padding: 6px 10px; border-radius: 999px; }
+.mc.good { background: #e8f4ee; color: #187444; }
+.mc.info { background: #eaf0f9; color: #1956a3; }
+.mc.meh { background: #f1f1f4; color: #555; }
+.mc.active { background: #fdf0e6; color: #b55a00; }
+/* Clearer times */
+.li-min b { background: #212121; color: #fff; border-radius: 8px; padding: 2px 8px; font-size: 14px; }
+.c-when { color: var(--text); font-size: 14px; font-weight: 700; background: #f7f7f9; border-radius: 10px; padding: 6px 10px; margin-top: 8px; display: inline-block; }
