@@ -358,7 +358,8 @@ function bigCard(o, options, cycle, transit) {
         <span>${IC.bike}${o.cycling_minutes ? `${o.cycling_minutes} min · ${(o.cycling_metres / 1000).toFixed(1)} km` : "No cycling"}</span>
         ${o.type === "cycle" ? "" : `<span>${IC.change}${o.transfers === 0 ? "No changes" : o.transfers === 1 ? "1 change" : `${o.transfers} changes`}</span>`}
       </span>
-      ${status.length ? `<span class="c-status">${status.join(" · ")}</span>` : ""}
+      <span class="c-bottom">${status.length ? `<span class="c-status">${status.join(" · ")}</span>` : "<span></span>"}
+        <span class="c-steps" role="button" tabindex="0" data-steps="${idOf(o)}">${state.stepsFor === idOf(o) ? "Hide steps" : "Steps"} <i>${state.stepsFor === idOf(o) ? "▴" : "▾"}</i></span></span>
     </button>`;
 }
 
@@ -463,7 +464,33 @@ $("toggle").addEventListener("click", () => {
   $("toggle").setAttribute("aria-expanded", String(open));
   if (open) $("details").scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
+// Steps right under each card: tap "Steps" on a card to open its steps there.
+const detailsHome = document.createComment("details-home");
+$("details").before(detailsHome);
+const selectOptionBase = selectOption;
+selectOption = function (id) {
+  if (state.stepsFor && state.stepsFor !== id) state.stepsFor = null;          // tapping another card closes the steps
+  if ($("shortcuts").contains($("details"))) detailsHome.after($("details"));   // keep it safe before re-render
+  selectOptionBase(id);
+  document.querySelectorAll(".c-steps").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.stepsFor = state.stepsFor === b.dataset.steps ? null : b.dataset.steps;
+    selectOption(b.dataset.steps);
+  }));
+  const card = state.stepsFor === state.selected && document.querySelector(`.card[data-id="${state.selected}"]`);
+  if (card) {
+    card.after($("details"));
+    $("details").classList.remove("hidden");
+    $("details").classList.add("inline-steps");
+    $("details").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } else {
+    if ($("details").classList.contains("inline-steps")) $("details").classList.add("hidden");
+    $("details").classList.remove("inline-steps");
+  }
+};
+
 function closeSteps() {
+  state.stepsFor = null;
   $("details").classList.add("hidden");
   $("toggle").textContent = "Show steps";
   $("toggle").setAttribute("aria-expanded", "false");

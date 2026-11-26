@@ -371,3 +371,9 @@ svg { width: 100%; height: 100%; display: block; }
 .lb-bike svg { width: 24px; height: 24px; }
 .lb-sep { color: #9a9aa2; font-weight: 700; font-size: 18px; }
 .c-label.tram { background: #fdecec; color: #BE1414; }
+
+/* Steps under each card */
+.c-bottom { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-top: 6px; }
+.c-steps { font-size: 13px; font-weight: 700; color: var(--text); background: #f1f1f4; border-radius: 999px; padding: 6px 12px; }
+.c-steps i { font-style: normal; font-size: 11px; }
+#details.inline-steps { margin: -6px 4px 12px; padding: 12px; background: #fafafb; border-radius: 0 0 16px 16px; border: 1px solid var(--line); border-top: 0; }
