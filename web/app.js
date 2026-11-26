@@ -296,7 +296,7 @@ function selectOption(id) {
   let big = shortcuts.length ? [...shortcuts] : [...options];
   if (recommended && !big.includes(recommended)) big.unshift(recommended);
   big.sort((a, b) => (idOf(b) === plan.recommended) - (idOf(a) === plan.recommended));
-  big.sort((a, b) => !!b.tram_first - !!a.tram_first);   // tram first, always (easiest with a bike)
+  big.sort((a, b) => (a.tram_first ? a.tram_rank ?? 0 : 99) - (b.tram_first ? b.tram_rank ?? 0 : 99));   // trams first, always
   const small = options.filter((o) => !big.includes(o));
 
   // Best options first; the extra ones wait behind "Show all options" (unless one is selected).
