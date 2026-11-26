@@ -34,7 +34,7 @@ SPARSE_STATIONS = 3          # ... and for an end with fewer than 3 bike-friendl
 MAX_START_STATIONS = 3       # stations VBB is asked about near the start
 MAX_END_STATIONS = 3         # stations VBB is asked about near the destination
 MAX_SAME_LINE = 4            # direct "same line at both ends" candidates kept
-MAX_BUILT = 7                # full journeys built with real cycling routes
+MAX_BUILT = 8                # full journeys built with real cycling routes
 MAX_TRANSFERS = 1            # at most one change
 BOARDING_BUFFER = timedelta(minutes=2)   # get the bike onto the platform
 TRANSFER_PENALTY_MIN = 3     # estimate only: a change with a bike costs time and effort
@@ -49,6 +49,7 @@ LESS_CYCLING_MIN_SAVING = 2  # "less cycling": at least 2 min less cycling than 
 LESS_CYCLING_MAX_LATER = 15  # ... and at most 15 min later
 ACTIVE_MIN_EXTRA = 3         # "more active": at least 3 min more cycling than the fastest ...
 ACTIVE_MAX_LATER = 10
+MAX_TRAM_LINES = 3          # show up to 3 different tram lines
 TRAM_MAX_LATER = 30         # the tram option is always shown, unless it is absurd (30+ min slower)
 SHOW_ALL_OPTIONS = True    # testing: show every real option, not just the best 2-3
 SHOW_ALL_MAX_LATER = 25    # ...but nothing more than 25 min slower than the fastest
@@ -376,8 +377,13 @@ def _shortlist(usable, limit):
 
     tram_ideas = [p for p in by_total if _tram_only(p["lines"])]
     if tram_ideas:                                 # tram first: the easiest way to take a bike along
-        add(tram_ideas[0])
-        add(min(tram_ideas, key=lambda p: (p["transfers"], -p.get("ride_min", 0), p["est_total_min"])))
+        seen_lines = set()
+        for p in tram_ideas:                       # the best idea for each different tram line (e.g. 21 and M13)
+            if p["lines"][0] not in seen_lines and len(seen_lines) < MAX_TRAM_LINES:
+                seen_lines.add(p["lines"][0])
+                add(p)
+        # ... and the tram from the stop nearest to the start, even if a farther one looks quicker
+        add(min(tram_ideas, key=lambda p: (p["est_cycle_min"] - p.get("ride_min", 0) / 3, p["est_total_min"])))
     for p in by_total[:3]:
         add(p)
     for p in [p for p in by_total if p.get("source") == "same line"][:2]:   # direct same-line rides
@@ -454,12 +460,18 @@ def _choose(built):
     trams = [o for o in options if _tram_only([l.get("line") for l in o.get("legs", []) if l.get("line")])
              and o["minutes"] <= fastest["minutes"] + TRAM_MAX_LATER]
     if trams:
-        best_tram = min(trams, key=lambda o: (o["transfers"], o["minutes"]))
-        best_tram["tram_first"] = True
-        if best_tram not in chosen:
-            best_tram["label"] = "tram"
-            chosen.insert(1, best_tram)
-            next(p for p in built if p["option"] is best_tram)["status"] = "selected: tram first"
+        by_line = {}
+        for o in sorted(trams, key=lambda o: (o["transfers"], o["minutes"])):
+            first = next(l.get("line") for l in o["legs"] if l.get("line"))
+            by_line.setdefault(first, o)            # best option per tram line (21, M13, ...)
+        picks = sorted(by_line.values(), key=lambda o: (o["transfers"], o["minutes"]))[:MAX_TRAM_LINES]
+        for n, o in enumerate(picks):
+            o["tram_first"] = True
+            o["tram_rank"] = n
+            if o not in chosen:
+                o["label"] = "tram"
+                chosen.insert(1 + n, o)
+                next(p for p in built if p["option"] is o)["status"] = "selected: tram first"
 
     # Testing mode: show every other real option too, each with its one simple advantage.
     if SHOW_ALL_OPTIONS:
