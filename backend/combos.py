@@ -70,7 +70,12 @@ async def search(origin, destination, departure, helpers):
     near_start, near_end = await asyncio.gather(
         sources.bike_stations_near(origin["lat"], origin["lon"], radius),
         sources.bike_stations_near(destination["lat"], destination["lon"], radius),
+        return_exceptions=True,
     )
+    if isinstance(near_start, Exception) and isinstance(near_end, Exception):
+        raise near_start
+    near_start = [] if isinstance(near_start, Exception) else near_start
+    near_end = [] if isinstance(near_end, Exception) else near_end
     start_pool = [stop(s) | {"products": s.get("products") or {}, "lines": sources.bike_lines(s)} for s in near_start]
     end_pool = [stop(s) | {"products": s.get("products") or {}, "lines": sources.bike_lines(s)} for s in near_end]
     starts = _pick_stations(start_pool, origin, MAX_START_STATIONS)

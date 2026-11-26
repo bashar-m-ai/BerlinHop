@@ -45,9 +45,19 @@
     <ul id="suggest" class="suggest hidden" role="listbox"></ul>
 
     <button id="example" class="example" type="button">Try an example: Lichtenberg → Kreuzberg</button>
-    <p class="leave"><span class="dot-live"></span>Leaving now · with your own bike</p>
+    <div class="when" role="group" aria-label="Departure">
+      <button type="button" class="when-btn on" data-in="0">Now</button>
+      <button type="button" class="when-btn" data-in="15">+15 min</button>
+      <button type="button" class="when-btn" data-in="30">+30 min</button>
+      <label class="when-btn when-pick">🕒 <input id="when-time" type="time" aria-label="Pick a time"></label>
+    </div>
+    <p class="leave"><span class="dot-live"></span><span id="leave-text">Leaving now</span> · with your own bike</p>
     <button id="find" class="btn" type="button" disabled>Find my route</button>
     <p id="plan-status" class="status-msg hidden" aria-live="polite"></p>
+    <div id="thinking" class="thinking hidden" aria-live="polite">
+      <div class="think-track"><span class="think-bike">🚲</span><span class="think-tram">🚋</span></div>
+      <ol id="think-steps" class="think-steps"></ol>
+    </div>
   </section>
 
   <!-- Result -->

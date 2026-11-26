@@ -1,7 +1,7 @@
 import logging
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -88,8 +88,15 @@ async def plan(
     from_lat: float, from_lon: float, from_name: str,
     to_lat: float, to_lon: float, to_name: str,
     debug: bool = False,
+    at: str | None = Query(default=None, pattern=r"^\d{1,2}:\d{2}$"),
 ):
     departure = datetime.now(BERLIN).replace(second=0, microsecond=0)
+    if at:   # "HH:MM" today; if that time has passed, tomorrow
+        hour, minute = (int(x) for x in at.split(":"))
+        chosen = departure.replace(hour=hour % 24, minute=minute % 60)
+        if chosen < departure - timedelta(minutes=1):
+            chosen += timedelta(days=1)
+        departure = chosen
     key = f"plan:{from_lat:.4f},{from_lon:.4f}:{to_lat:.4f},{to_lon:.4f}:{departure:%H%M}:{debug}"
     if (hit := _cached(key, 60)) is not None:
         return hit

@@ -55,13 +55,21 @@ async def search_places(query: str) -> list[dict]:
 
 
 async def bike_stations_near(lat: float, lon: float, metres: int) -> list[dict]:
-    """Tram, U-Bahn and S-Bahn stops within `metres` of a point, nearest first."""
-    found = await _vbb_get("/locations/nearby", {
-        "latitude": lat, "longitude": lon, "distance": metres, "results": 150,
-        "stops": "true", "poi": "false", "linesOfStops": "true",
-    })
-    return [s for s in found
-            if any((s.get("products") or {}).get(p) for p in BIKE_TRANSPORT)]
+    """Tram, U-Bahn and S-Bahn stops within `metres` of a point, nearest first.
+    Asks for many stops with their lines; if VBB refuses that, retries with a lighter request."""
+    attempts = [(150, "true", metres), (60, "true", min(metres, 3000)), (40, "false", min(metres, 2500))]
+    last = None
+    for results, lines, distance in attempts:
+        try:
+            found = await _vbb_get("/locations/nearby", {
+                "latitude": lat, "longitude": lon, "distance": distance, "results": results,
+                "stops": "true", "poi": "false", "linesOfStops": lines,
+            })
+            return [s for s in found if any((s.get("products") or {}).get(p) for p in BIKE_TRANSPORT)]
+        except Exception as error:   # too heavy, timeout or rate limit: try a lighter request
+            last = error
+            await asyncio.sleep(0.5)
+    raise last
 
 
 def bike_lines(stop: dict) -> list[tuple[str, str]]:

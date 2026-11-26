@@ -20,7 +20,24 @@ const MODE_ICON = { bike_tram: PAIR, cycle: IC.bike, transit: IC.tram };
 const LEG_ICON = { bike: IC.bike, push: IC.bike, walk: IC.walk, wait: IC.wait, change: IC.change, tram: IC.tram,
   subway: IC.train, suburban: IC.train, regional: IC.train, express: IC.train, bus: IC.bus, ferry: IC.bus };
 
-const state = { from: null, to: null, focused: "from", plan: null, selected: null };
+const state = { from: null, to: null, focused: "from", plan: null, selected: null, at: null };
+
+// ---------- Departure time ----------
+function hhmm(date) { return date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }); }
+document.querySelectorAll(".when-btn[data-in]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".when-btn").forEach((x) => x.classList.remove("on"));
+  b.classList.add("on");
+  const mins = Number(b.dataset.in);
+  state.at = mins ? hhmm(new Date(Date.now() + mins * 60000)) : null;
+  $("leave-text").textContent = mins ? `Leaving at ${state.at}` : "Leaving now";
+}));
+$("when-time").addEventListener("change", (e) => {
+  if (!e.target.value) return;
+  document.querySelectorAll(".when-btn").forEach((x) => x.classList.remove("on"));
+  e.target.closest(".when-btn").classList.add("on");
+  state.at = e.target.value;
+  $("leave-text").textContent = `Leaving at ${state.at}`;
+});
 
 // ---------- Start ----------
 setTimeout(() => $("start").classList.add("fade"), 1200);
@@ -105,16 +122,20 @@ async function findRoute() {
   const { from, to } = state;
   const params = new URLSearchParams({ from_lat: from.lat, from_lon: from.lon, from_name: from.name,
     to_lat: to.lat, to_lon: to.lon, to_name: to.name });
+  if (state.at) params.set("at", state.at);
+  const stopThinking = startThinking(from, to);
   try {
     const res = await fetch(`/api/plan?${params}`);
     if (!res.ok) throw new Error("plan failed");
     const plan = await res.json();
     clearTimeout(slow);
+    stopThinking();
     setStatus("");
     button.textContent = "Find my route";
     showPlan(plan);
   } catch {
     clearTimeout(slow);
+    stopThinking();
     button.textContent = "Try again";
     setStatus(`We couldn’t load routes. Please try again. <button id="demo-btn" type="button">Show the demo trip</button>`, true);
     $("demo-btn").addEventListener("click", showDemo);
@@ -128,6 +149,74 @@ async function findRoute() {
     status.classList.toggle("hidden", !html);
     status.classList.toggle("error", error);
   }
+}
+
+// ---------- Thinking: show the two-way search while it runs ----------
+const THINK_STEPS = [
+  "Finding stations you can reach by bike from the start",
+  "Finding stations you can reach by bike near the destination",
+  "Looking for lines that stop near both ends",
+  "Checking which trains and trams take bikes",
+  "Building real trips with live departures",
+  "Comparing with cycling and public transport",
+];
+
+function circle(lon, lat, metres) {
+  const pts = [];
+  for (let i = 0; i <= 64; i++) {
+    const a = (i / 64) * 2 * Math.PI;
+    pts.push([lon + (metres / (111320 * Math.cos(lat * Math.PI / 180))) * Math.cos(a), lat + (metres / 110540) * Math.sin(a)]);
+  }
+  return { type: "Feature", geometry: { type: "Polygon", coordinates: [pts] } };
+}
+
+function startThinking(from, to) {
+  const box = $("thinking"), list = $("think-steps");
+  list.innerHTML = THINK_STEPS.map((t) => `<li>${t}</li>`).join("");
+  box.classList.remove("hidden");
+  let step = 0;
+  const items = list.querySelectorAll("li");
+  items[0].classList.add("now");
+  const timer = setInterval(() => {
+    if (step < items.length - 1) {
+      items[step].classList.replace("now", "done");
+      step += 1;
+      items[step].classList.add("now");
+    }
+  }, 1600);
+
+  // On the map: pulsing cycling-reach circles around start and destination (about 4 km each)
+  let frame, t = 0;
+  mapReady.then(() => {
+    clearRoute();
+    for (const [id, p] of [["think-a", from], ["think-b", to]]) {
+      if (map.getSource(id)) continue;
+      map.addSource(id, { type: "geojson", data: circle(p.lon, p.lat, 4100) });
+      map.addLayer({ id: `${id}-fill`, type: "fill", source: id, paint: { "fill-color": "#cd090d", "fill-opacity": 0.08 } });
+      map.addLayer({ id: `${id}-line`, type: "line", source: id, paint: { "line-color": "#cd090d", "line-width": 2, "line-dasharray": [2, 2] } });
+    }
+    map.fitBounds([[Math.min(from.lon, to.lon) - 0.06, Math.min(from.lat, to.lat) - 0.04],
+                   [Math.max(from.lon, to.lon) + 0.06, Math.max(from.lat, to.lat) + 0.04]],
+                  { padding: { top: 70, bottom: $("plan").offsetHeight + 20, left: 20, right: 20 }, duration: 600 });
+    const pulse = () => {
+      t += 0.05;
+      const o = 0.06 + 0.06 * (1 + Math.sin(t)) / 2;
+      for (const id of ["think-a", "think-b"]) if (map.getLayer(`${id}-fill`)) map.setPaintProperty(`${id}-fill`, "fill-opacity", o);
+      frame = requestAnimationFrame(pulse);
+    };
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) pulse();
+  });
+
+  return function stop() {
+    clearInterval(timer);
+    cancelAnimationFrame(frame);
+    box.classList.add("hidden");
+    for (const id of ["think-a", "think-b"]) {
+      if (map.getLayer(`${id}-fill`)) map.removeLayer(`${id}-fill`);
+      if (map.getLayer(`${id}-line`)) map.removeLayer(`${id}-line`);
+      if (map.getSource(id)) map.removeSource(id);
+    }
+  };
 }
 
 async function showDemo() {
@@ -169,7 +258,7 @@ function showPlan(plan) {
 
   $("r-note").textContent = plan.demo
     ? "Demo trip with example times. Not real routing."
-    : "All routes leave now and count everything until arrival. Cycling: BRouter (OpenStreetMap). Public transport: VBB.";
+    : `All routes leave ${state.at ? "at " + state.at : "now"} and count everything until arrival. Cycling: BRouter (OpenStreetMap). Public transport: VBB.`;
 
   closeSteps();
   selectOption(plan.recommended);
