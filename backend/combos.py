@@ -45,7 +45,9 @@ RIDE_SPEED_KMH = {"tram": 18, "subway": 30, "suburban": 35}   # estimates only
 LESS_CYCLING_MIN_SAVING = 2  # "less cycling": at least 2 min less cycling than the fastest ...
 LESS_CYCLING_MAX_LATER = 15  # ... and at most 15 min later
 ACTIVE_MIN_EXTRA = 3         # "more active": at least 3 min more cycling than the fastest ...
-ACTIVE_MAX_LATER = 10        # ... and at most 10 min later
+ACTIVE_MAX_LATER = 10
+RELAXED_MAX_LATER = 16      # "most relaxed": one long seated ride, may arrive up to 16 min after the fastest
+RELAXED_MIN_EXTRA_RIDE = 5  # ...and sits on board at least 5 min longer than the fastest        # ... and at most 10 min later
 
 
 class NoOption(Exception):
@@ -279,6 +281,9 @@ def _shortlist(usable, limit):
         add(p)
     for p in [p for p in by_total if p.get("source") == "same line"][:2]:   # direct same-line rides
         add(p)
+    relaxed = [p for p in usable if p["transfers"] == 0 and p["est_total_min"] <= best + RELAXED_MAX_LATER + 3]
+    if relaxed:                                    # the one long, calm ride (e.g. M13 most of the way)
+        add(max(relaxed, key=lambda p: (p.get("ride_min", 0) - p["est_cycle_min"], -p["est_total_min"])))
     add(min(usable, key=lambda p: (p["est_cycle_min"], p["est_total_min"])))
     active = [p for p in usable if p["est_total_min"] <= best + ACTIVE_MAX_LATER + 3]
     if active:
@@ -318,11 +323,22 @@ def _choose(built):
         pick["label"] = "more_active"
         chosen.append(pick)
 
+    def on_board(o):
+        return o["minutes"] - o["cycling_minutes"] - (o.get("wait_minutes") or 0)
+
+    relaxed = [o for o in options if o not in chosen and distinct(o) and o["transfers"] == 0
+               and on_board(o) >= on_board(fastest) + RELAXED_MIN_EXTRA_RIDE
+               and o["minutes"] <= fastest["minutes"] + RELAXED_MAX_LATER]
+    if relaxed:
+        pick = max(relaxed, key=lambda o: (on_board(o) - o["cycling_minutes"], -o["minutes"]))
+        pick["label"] = "relaxed"
+        chosen.append(pick)
+
     for p in built:
         o = p["option"]
         if o in chosen:
             p["status"] = f"selected: {o['label'].replace('_', ' ')}"
-        elif o["minutes"] > fastest["minutes"] + max(LESS_CYCLING_MAX_LATER, ACTIVE_MAX_LATER):
+        elif o["minutes"] > fastest["minutes"] + max(LESS_CYCLING_MAX_LATER, ACTIVE_MAX_LATER, RELAXED_MAX_LATER):
             p["status"] = f"rejected: {o['minutes'] - fastest['minutes']} min slower than the fastest"
         elif abs(o["cycling_minutes"] - fastest["cycling_minutes"]) < min(LESS_CYCLING_MIN_SAVING, ACTIVE_MIN_EXTRA):
             p["status"] = "rejected: about the same cycling as the fastest, but not faster"

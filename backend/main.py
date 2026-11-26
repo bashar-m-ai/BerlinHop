@@ -98,7 +98,7 @@ async def plan(
             chosen += timedelta(days=1)
         departure = chosen
     key = f"plan:{from_lat:.4f},{from_lon:.4f}:{to_lat:.4f},{to_lon:.4f}:{departure:%H%M}:{debug}"
-    if (hit := _cached(key, 60)) is not None:
+    if (hit := _cached(key, 600)) is not None:      # 10 min: same trip twice at the event = instant
         return hit
     origin = {"lat": from_lat, "lon": from_lon, "name": from_name}
     destination = {"lat": to_lat, "lon": to_lon, "name": to_name}

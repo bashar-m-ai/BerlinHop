@@ -224,3 +224,15 @@ def test_bike_ticket_rules():
     assert bike_ticket([ubahn(3), ubahn(1)])["kind"] == "single"
     assert bike_ticket([tram(2), tram(2)])["kind"] == "single"      # tram: no change allowed
     assert bike_ticket([{"line": {"product": "tram"}}])["kind"] == "single"   # unknown -> safe choice
+
+
+def test_most_relaxed_option():
+    from backend.combos import _choose
+    def opt(title, minutes, cycling, transfers, board):
+        return {"option": {"title": title, "minutes": minutes, "cycling_minutes": cycling, "wait_minutes": 2,
+                           "transfers": transfers, "board": {"id": board}}}
+    built = [opt("Bike + S41", 18, 9, 0, "a"), opt("Bike + M13 + S41", 28, 6, 1, "b"), opt("Bike + M13", 31, 9, 0, "c")]
+    _choose(built)
+    labels = {p["option"]["title"]: p["option"].get("label") for p in built}
+    assert labels["Bike + M13"] == "relaxed"
+    assert labels["Bike + S41"] == "fastest"

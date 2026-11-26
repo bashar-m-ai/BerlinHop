@@ -232,7 +232,7 @@ function labelOf(o, options) {
     const quickest = Math.min(...options.map((x) => x.minutes));
     return o.minutes <= quickest ? "Fastest" : "Fastest shortcut";
   }
-  return { less_cycling: "Easier · less cycling", more_active: "More active", bike_only: "Cycle only", transit_only: "Public transport" }[o.label] || "";
+  return { less_cycling: "Easier · less cycling", more_active: "More active", relaxed: "Most relaxed · one long ride", bike_only: "Cycle only", transit_only: "Public transport" }[o.label] || "";
 }
 
 function showPlan(plan) {
