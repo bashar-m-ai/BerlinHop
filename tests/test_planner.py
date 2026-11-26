@@ -22,25 +22,32 @@ def iso(dt):
 class FakeBerlin:
     """connections: {(board_id, exit_id): [(line, product, minutes), ...]}  (two items = one change)"""
 
-    def __init__(self, stations, connections, transit_minutes=45, headway=6, fail=False, suggestions=None):
+    def __init__(self, stations, connections, transit_minutes=45, headway=6, fail=False, suggestions=None,
+                 routes=None, nearby_limit=None):
         self.stations = {s["id"]: s for s in stations}
         self.connections = connections
         self.transit_minutes = transit_minutes
         self.headway = headway
         self.fail = fail
         self.suggestions = suggestions   # what VBB suggests for walking-style questions (None = everything)
+        self.routes = routes or {}       # {board_id: [(line, product, [stop ids after board])]}
+        self.nearby_limit = nearby_limit # like VBB: only the N nearest stops
 
     def install(self, monkeypatch):
         monkeypatch.setattr(sources, "bike_stations_near", self.nearby)
         monkeypatch.setattr(sources, "journeys", self.journeys)
         monkeypatch.setattr(sources, "bike_route", self.bike)
+        monkeypatch.setattr(sources, "line_routes", self.line_routes)
+
+    async def line_routes(self, stop_id, departure, max_trips=6):
+        return [{"line": l, "product": p, "stops": [self.stations[i] for i in ids]} for l, p, ids in self.routes.get(stop_id, [])]
 
     async def nearby(self, lat, lon, metres):
         if self.fail:
             raise RuntimeError("VBB did not answer")
         here = {"lat": lat, "lon": lon}
         found = [s for s in self.stations.values() if _m(here, s) <= metres]
-        return sorted(found, key=lambda s: _m(here, s))
+        return sorted(found, key=lambda s: _m(here, s))[:self.nearby_limit]
 
     def _ride(self, board, exit_, start):
         legs, clock = [], start
@@ -236,3 +243,21 @@ def test_most_relaxed_option():
     labels = {p["option"]["title"]: p["option"].get("label") for p in built}
     assert labels["Bike + M13"] == "relaxed"
     assert labels["Bike + S41"] == "fastest"
+
+
+
+def test_follows_the_line_to_a_far_exit(monkeypatch):
+    """M13 from Möllendorffstr. to Warschauer Str., then bike to Graefestr.: the exit is too far from the
+    destination for the nearby search, so only following the line finds it."""
+    A = station("A", "Möllendorffstr.", 52.5205, 13.4790, tram=True)
+    W = station("W", "Warschauer Str.", 52.5058, 13.4496, tram=True)
+    K = station("K", "Kottbusser Tor", 52.4993, 13.4181, subway=True)
+    fake = FakeBerlin([A, W, K], {("A", "W"): [("M13", "tram", 18)]}, suggestions={},
+                      routes={"A": [("M13", "tram", ["W"])]}, nearby_limit=1)
+    fake.install(monkeypatch)
+    origin = {"lat": 52.5205, "lon": 13.4790, "name": "Möllendorffstr."}
+    dest = {"lat": 52.4900, "lon": 13.4210, "name": "Graefestr."}
+    plan = asyncio.run(planner.plan_trip(origin, dest, DEP))
+    titles = [o["title"] for o in plan["options"] if o["type"] == "bike_tram"]
+    assert any("M13" in t for t in titles), titles
+    assert any(o.get("tram_first") for o in plan["options"])          # tram is always shown first

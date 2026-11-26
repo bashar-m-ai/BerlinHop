@@ -28,6 +28,9 @@ BIKE_SPEED_KMH = 16          # used only for estimates and search radius; real t
 DETOUR = 1.3                 # streets are longer than a straight line
 NORMAL_BUDGET_MIN = 12       # cycling at each end for a normal combined trip   (~3.3 km by road)
 ACTIVE_BUDGET_MIN = 20       # cycling at each end allowed for the "more active" search (~5.3 km by road)
+LONG_TRIP_BUDGET_MIN = 25    # bigger circles for long trips (cycling all the way > 40 min) ...
+LONG_TRIP_MIN = 40
+SPARSE_STATIONS = 3          # ... and for an end with fewer than 3 bike-friendly stations nearby
 MAX_START_STATIONS = 3       # stations VBB is asked about near the start
 MAX_END_STATIONS = 3         # stations VBB is asked about near the destination
 MAX_SAME_LINE = 4            # direct "same line at both ends" candidates kept
@@ -46,6 +49,7 @@ LESS_CYCLING_MIN_SAVING = 2  # "less cycling": at least 2 min less cycling than 
 LESS_CYCLING_MAX_LATER = 15  # ... and at most 15 min later
 ACTIVE_MIN_EXTRA = 3         # "more active": at least 3 min more cycling than the fastest ...
 ACTIVE_MAX_LATER = 10
+TRAM_MAX_LATER = 30         # the tram option is always shown, unless it is absurd (30+ min slower)
 SHOW_ALL_OPTIONS = True    # testing: show every real option, not just the best 2-3
 SHOW_ALL_MAX_LATER = 25    # ...but nothing more than 25 min slower than the fastest
 RELAXED_MAX_LATER = 16      # "most relaxed": one long seated ride, may arrive up to 16 min after the fastest
@@ -70,12 +74,25 @@ async def search(origin, destination, departure, helpers):
     stop = helpers["stop"]
 
     # ---------- Phase 1: candidate stations at both ends ----------
-    radius = budget_radius_m(ACTIVE_BUDGET_MIN)
+    reach_min = LONG_TRIP_BUDGET_MIN if _est_bike_min(origin, destination) > LONG_TRIP_MIN else ACTIVE_BUDGET_MIN
+    radius = budget_radius_m(reach_min)
+    report["reach_min"] = reach_min
     near_start, near_end = await asyncio.gather(
         sources.bike_stations_near(origin["lat"], origin["lon"], radius),
         sources.bike_stations_near(destination["lat"], destination["lon"], radius),
         return_exceptions=True,
     )
+
+    async def widen(near, point):
+        """Few stations in the circle (outer districts)? Draw a bigger circle once."""
+        if isinstance(near, Exception) or sum(_metres(point, _xy(s)) <= budget_radius_m(NORMAL_BUDGET_MIN) for s in near) >= SPARSE_STATIONS:
+            return near
+        try:
+            return await sources.bike_stations_near(point["lat"], point["lon"], budget_radius_m(LONG_TRIP_BUDGET_MIN))
+        except Exception:
+            return near
+
+    near_start, near_end = await asyncio.gather(widen(near_start, origin), widen(near_end, destination))
     if isinstance(near_start, Exception) and isinstance(near_end, Exception):
         raise near_start
     near_start = [] if isinstance(near_start, Exception) else near_start
@@ -96,9 +113,15 @@ async def search(origin, destination, departure, helpers):
         return await sources.journeys(origin, {"id": e["id"]}, departure, bike_transport_only=True,
                                       bike=True, results=2, max_transfers=MAX_TRANSFERS)
 
+    traced_task = asyncio.create_task(_line_trace_pairs(start_pool, origin, destination, departure, stop, reach_min))
     found = await asyncio.gather(*[from_start(s) for s in starts], *[to_end(e) for e in ends],
                                  return_exceptions=True)
     failures = [f for f in found if isinstance(f, Exception)]
+    try:
+        traced = await traced_task
+    except Exception as error:      # following lines is a bonus: never let it break the search
+        traced = []
+        report["line_trace_error"] = repr(error)
 
     pairs = {}
     for journeys in found:
@@ -116,9 +139,27 @@ async def search(origin, destination, departure, helpers):
             ride = (helpers["time"](public[-1]["arrival"]) - helpers["time"](public[0]["departure"])).total_seconds() / 60
             pairs[key] = {"board": board, "exit": exit_, "lines": [l["line"]["name"] for l in public],
                           "transfers": len(public) - 1, "ride_min": round(ride), "ok": ok, "why": why}
+            # Berlin Hop's own thinking on top of VBB: a change with a bike is annoying, so also try
+            # riding only ONE of the two lines and cycling the rest instead of changing.
+            if len(public) == 2:
+                for leg in public:
+                    b, e = stop(leg["origin"]), stop(leg["destination"])
+                    k = (b["id"], e["id"])
+                    if b["id"] == e["id"] or k in pairs:
+                        continue
+                    leg_ok, leg_why = _bike_ok([leg])
+                    leg_ride = (helpers["time"](leg["arrival"]) - helpers["time"](leg["departure"])).total_seconds() / 60
+                    pairs[k] = {"board": b, "exit": e, "lines": [leg["line"]["name"]], "transfers": 0,
+                                "ride_min": round(leg_ride), "ok": leg_ok, "why": leg_why,
+                                "source": "no change (cycle instead)", "prefer_line": leg["line"]["name"]}
 
     # ---------- Phase 1b: same line near both ends (direct ride, Berlin Hop's own search) ----------
-    same_line = _same_line_pairs(start_pool, end_pool, origin, destination)
+    same_line = _same_line_pairs(start_pool, end_pool, origin, destination, reach_min)
+    known = {(c["board"]["id"], c["exit"]["id"]) for c in same_line}
+    same_line += [c for c in traced if (c["board"]["id"], c["exit"]["id"]) not in known]
+    same_line.sort(key=lambda c: c["est_total_min"])
+    report["line_trace"] = [{"line": c["lines"][0], "board": c["board"]["name"], "exit": c["exit"]["name"],
+                             "est_total_min": c["est_total_min"]} for c in traced]
     report["same_line"] = [{"line": c["lines"][0], "board": c["board"]["name"], "exit": c["exit"]["name"],
                             "est_total_min": c["est_total_min"]} for c in same_line]
     for c in same_line:
@@ -144,8 +185,8 @@ async def search(origin, destination, departure, helpers):
         each_end = max(_est_bike_min(origin, p["board"]), _est_bike_min(p["exit"], destination))
         if not p["ok"]:
             p["status"] = f"rejected: {p['why']}"
-        elif each_end > ACTIVE_BUDGET_MIN:
-            p["status"] = f"rejected: more than {ACTIVE_BUDGET_MIN} min cycling at one end"
+        elif each_end > reach_min:
+            p["status"] = f"rejected: more than {reach_min} min cycling at one end"
         else:
             p["status"] = "estimated"
     usable = [p for p in pairs.values() if p["status"] == "estimated"]
@@ -156,12 +197,12 @@ async def search(origin, destination, departure, helpers):
 
     # ---------- Phase 4: build the shortlist for real ----------
     built = []
-    for p in shortlist:
-        try:
-            option = await helpers["build"](origin, destination, departure, p["board"], p["exit"],
-                                            prefer_line=p.get("prefer_line"))
-        except Exception as error:
-            p["status"] = f"build failed: {error}"
+    results = await asyncio.gather(*[helpers["build"](origin, destination, departure, p["board"], p["exit"],
+                                                      prefer_line=p.get("prefer_line")) for p in shortlist],
+                                   return_exceptions=True)          # all at once: much faster than one by one
+    for p, option in zip(shortlist, results):
+        if isinstance(option, Exception):
+            p["status"] = f"build failed: {option}"
             continue
         if not option:
             p["status"] = "rejected: no bike-friendly departure at the needed time"
@@ -183,6 +224,11 @@ async def search(origin, destination, departure, helpers):
     report["candidates"] = [_candidate_info(p) for p in pairs.values()]
     report["vbb_failures"] = len(failures)
     return alternatives, report
+
+
+def _xy(s):
+    loc = s.get("location") or {}
+    return {"lat": loc.get("latitude", s.get("latitude", 0)), "lon": loc.get("longitude", s.get("longitude", 0))}
 
 
 def _with_report(error, report):
@@ -212,10 +258,48 @@ def _pick_stations(stations, point, limit):
     return picked
 
 
-def _same_line_pairs(start_pool, end_pool, origin, destination):
+TRACE_START_STATIONS = 2    # follow the lines from the 2 nearest stations at the start
+
+
+async def _line_trace_pairs(start_pool, origin, destination, departure, stop, reach_min=ACTIVE_BUDGET_MIN):
+    """Follow each line from the nearest start stations along its real route, and get off at the stop
+    that is best for cycling to the destination. Finds trips like 'M13 to Warschauer Str., then bike',
+    even when that exit is too far from the destination to show up in a nearby-stops search."""
+    reach = budget_radius_m(reach_min)
+    near = sorted((s for s in start_pool if _metres(origin, s) <= budget_radius_m(NORMAL_BUDGET_MIN)),
+                  key=lambda s: _metres(origin, s))[:TRACE_START_STATIONS]
+    direct_bike = _est_bike_min(origin, destination)
+    routes = await asyncio.gather(*[sources.line_routes(s["id"], departure) for s in near], return_exceptions=True)
+    found = []
+    for board, lines in zip(near, routes):
+        if isinstance(lines, Exception):
+            continue
+        for route in lines:
+            best = None
+            for raw in route["stops"]:
+                if not (raw.get("location") or {}).get("latitude"):
+                    continue
+                exit_ = stop(raw) | {"products": raw.get("products") or {}, "lines": [(route["line"], route["product"])]}
+                if _metres(destination, exit_) > reach or _metres(board, exit_) < 800:
+                    continue
+                cycle_min = _est_bike_min(origin, board) + _est_bike_min(exit_, destination)
+                ride_min = _metres(board, exit_) * DETOUR / 1000 / RIDE_SPEED_KMH[route["product"]] * 60
+                total = cycle_min + EXPECTED_WAIT_MIN + ride_min
+                if cycle_min < direct_bike and (best is None or total < best[0]):
+                    best = (total, exit_, cycle_min, ride_min)
+            if best:
+                total, exit_, cycle_min, ride_min = best
+                found.append({"board": board, "exit": exit_, "lines": [route["line"]], "transfers": 0,
+                              "ride_min": round(ride_min), "ok": True, "why": "", "source": "same line",
+                              "prefer_line": route["line"], "product": route["product"],
+                              "est_cycle_min": round(cycle_min), "est_total_min": round(total), "status": "estimated"})
+    return found
+
+
+def _same_line_pairs(start_pool, end_pool, origin, destination, reach_min=ACTIVE_BUDGET_MIN):
     """Lines that stop within cycling reach of BOTH ends: board where it's quickest to cycle to,
     get off where it's quickest to cycle from. Estimated only; the real trip is built later."""
-    reach = budget_radius_m(ACTIVE_BUDGET_MIN)
+    reach = budget_radius_m(reach_min)
     best_start, best_end = {}, {}
     for s in start_pool:
         if _metres(origin, s) <= reach:
@@ -267,6 +351,11 @@ def _bike_ok(public_legs):
     return True, ""
 
 
+def _tram_only(lines):
+    """Berlin: U-Bahn lines start with U, S-Bahn with S; everything else here is a tram (M13, 21, ...)."""
+    return bool(lines) and all(not str(l).upper().startswith(("U", "S")) for l in lines)
+
+
 def _shortlist(usable, limit):
     """A varied shortlist: the quickest estimates, the least cycling, and the most active reasonable one."""
     if not usable:
@@ -279,6 +368,10 @@ def _shortlist(usable, limit):
         if p not in chosen and len(chosen) < limit:
             chosen.append(p)
 
+    tram_ideas = [p for p in by_total if _tram_only(p["lines"])]
+    if tram_ideas:                                 # tram first: the easiest way to take a bike along
+        add(tram_ideas[0])
+        add(min(tram_ideas, key=lambda p: (p["transfers"], -p.get("ride_min", 0), p["est_total_min"])))
     for p in by_total[:3]:
         add(p)
     for p in [p for p in by_total if p.get("source") == "same line"][:2]:   # direct same-line rides
@@ -350,6 +443,17 @@ def _choose(built):
             p["status"] = "rejected: about the same cycling as the fastest, but not faster"
         else:
             p["status"] = "rejected: a quicker option with a similar trade-off was already chosen"
+
+    # Tram first, always: the easiest way to bring a bike (step-free, lots of space).
+    trams = [o for o in options if _tram_only([l.get("line") for l in o.get("legs", []) if l.get("line")])
+             and o["minutes"] <= fastest["minutes"] + TRAM_MAX_LATER]
+    if trams:
+        best_tram = min(trams, key=lambda o: (o["transfers"], o["minutes"]))
+        best_tram["tram_first"] = True
+        if best_tram not in chosen:
+            best_tram["label"] = "tram"
+            chosen.insert(1, best_tram)
+            next(p for p in built if p["option"] is best_tram)["status"] = "selected: tram first"
 
     # Testing mode: show every other real option too, each with its one simple advantage.
     if SHOW_ALL_OPTIONS:

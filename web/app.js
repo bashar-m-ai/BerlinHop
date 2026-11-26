@@ -250,7 +250,7 @@ function labelOf(o, options) {
     const quickest = Math.min(...options.map((x) => x.minutes));
     return o.minutes <= quickest ? "Fastest" : "Fastest shortcut";
   }
-  return { less_cycling: "Easier · less cycling", more_active: "More active", relaxed: "Most relaxed · one long ride", extra: o.advantage || "Another way", bike_only: "Cycle only", transit_only: "Public transport" }[o.label] || "";
+  return { less_cycling: "Easier · less cycling", more_active: "More active", relaxed: "Most relaxed · one long ride", tram: "Easiest with a bike · tram", extra: o.advantage || "Another way", bike_only: "Cycle only", transit_only: "Public transport" }[o.label] || "";
 }
 
 function showPlan(plan) {
@@ -296,6 +296,7 @@ function selectOption(id) {
   let big = shortcuts.length ? [...shortcuts] : [...options];
   if (recommended && !big.includes(recommended)) big.unshift(recommended);
   big.sort((a, b) => (idOf(b) === plan.recommended) - (idOf(a) === plan.recommended));
+  big.sort((a, b) => !!b.tram_first - !!a.tram_first);   // tram first, always (easiest with a bike)
   const small = options.filter((o) => !big.includes(o));
 
   // Best options first; the extra ones wait behind "Show all options" (unless one is selected).
@@ -347,8 +348,9 @@ function bigCard(o, options, cycle, transit) {
         ${rec ? `<span class="c-rec">★ Recommended</span>` : ""}
       </span>
       <span class="c-main">
-        <span class="c-ico ${o.type}">${MODE_ICON[o.type]}</span>
-        <span class="c-title">${esc(title)}</span>
+        ${o.type === "bike_tram" && routeLogos(o)
+          ? `<span class="c-logos" aria-label="${esc(title)}">${routeLogos(o)}</span>`
+          : `<span class="c-ico ${o.type}">${MODE_ICON[o.type]}</span><span class="c-title">${esc(title)}</span>`}
         <span class="c-time"><span class="c-min">${o.minutes}<small> min</small></span><span class="c-arr">Arrive ${clock(o.arrival)}</span></span>
       </span>
       <span class="c-reason">${reasonFor(o, cycle, transit)}</span>
@@ -474,6 +476,33 @@ $("back").addEventListener("click", () => {
   clearRoute();
 });
 
+// ---------- Official Berlin line colours (BVG / S-Bahn Berlin) ----------
+const LINE_COLORS = {
+  U1: "#7DAD4C", U2: "#DA421E", U3: "#16683D", U4: "#F0D722", U5: "#7E5330", U6: "#8C6DAB",
+  U7: "#528DBA", U8: "#224F86", U9: "#F3791D",
+  S1: "#DE4DA4", S2: "#005F27", S25: "#005F27", S26: "#005F27", S3: "#0A4C99", S41: "#A23B1E", S42: "#C26A36",
+  S45: "#C38737", S46: "#C38737", S47: "#C38737", S5: "#FF5900", S7: "#6F4E9C", S75: "#6F4E9C",
+  S8: "#55A822", S85: "#55A822", S9: "#8A0E30",
+};
+const DARK_TEXT = new Set(["U4"]);
+function lineColor(name, mode) {
+  return LINE_COLORS[(name || "").replace(/\s/g, "")] || (mode === "tram" ? "#BE1414" : mode === "subway" ? "#224F86" : mode === "suburban" ? "#008D4F" : "#5b6472");
+}
+function lineBadge(name, mode, big = false) {
+  const c = lineColor(name, mode);
+  const shape = mode === "suburban" ? "s" : mode === "subway" ? "u" : "t";
+  return `<span class="lb lb-${shape}${big ? " big" : ""}" style="background:${c};color:${DARK_TEXT.has(name) ? "#212121" : "#fff"}">${esc(name)}</span>`;
+}
+// Bike › M13 › bike: the trip as logos instead of words
+function routeLogos(o) {
+  const parts = [];
+  for (const l of o.legs || []) {
+    if (l.mode === "bike" && l.minutes > 0) parts.push(`<span class="lb-bike">${IC.bike}</span>`);
+    else if (l.line && ["tram", "subway", "suburban"].includes(l.mode)) parts.push(lineBadge(l.line, l.mode, true));
+  }
+  return parts.filter((x, i) => x !== parts[i - 1]).join(`<span class="lb-sep">›</span>`);
+}
+
 // ---------- Map drawing ----------
 const LEG_STYLE = {
   bike: { color: "#212121", width: 5, dash: [0.1, 1.9], casing: true },
@@ -506,7 +535,8 @@ async function drawRoute(option) {
   option.legs.forEach((leg, i) => {
     if (!leg.coords || leg.coords.length < 2) return;
     all.push(...leg.coords);
-    const style = LEG_STYLE[leg.mode] || { color: "#5b6472", width: 4 };
+    const style = { ...(LEG_STYLE[leg.mode] || { color: "#5b6472", width: 4 }) };
+    if (leg.line && ["tram", "subway", "suburban"].includes(leg.mode)) style.color = lineColor(leg.line, leg.mode);
     const id = `leg-${i}`;
     map.addSource(id, { type: "geojson", data: { type: "Feature", geometry: { type: "LineString", coordinates: leg.coords } } });
     if (!style.dash || style.casing) {
@@ -524,7 +554,7 @@ async function drawRoute(option) {
     if (leg.line && !["wait", "change"].includes(leg.mode)) {
       const mid = leg.coords[Math.floor(leg.coords.length / 2)];
       label(`<div class="stop"><i></i>${esc(leg.from)}</div>`, leg.coords[0]);
-      label(`<div class="tag-line ${leg.mode}">${LEG_ICON[leg.mode] || ""}${esc(leg.line)}</div>`, mid, "right");
+      label(`<div class="tag-line ${leg.mode}" style="background:${lineColor(leg.line, leg.mode)};color:${DARK_TEXT.has(leg.line) ? "#212121" : "#fff"}">${LEG_ICON[leg.mode] || ""}${esc(leg.line)}</div>`, mid, "right");
       if (leg.bike_on_board) label(`<div class="tag-bike">Bike on board</div>`, mid, "top-left");
       label(`<div class="stop"><i></i>${esc(leg.to)}</div>`, leg.coords[leg.coords.length - 1]);
     }
