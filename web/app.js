@@ -279,6 +279,7 @@ function showPlan(plan) {
     : `All routes leave ${state.at ? "at " + state.at : "now"} and count everything until arrival. Cycling: BRouter (OpenStreetMap). Public transport: VBB.`;
 
   closeSteps();
+  state.showAll = false;
   selectOption(plan.recommended);
 }
 
@@ -297,7 +298,13 @@ function selectOption(id) {
   big.sort((a, b) => (idOf(b) === plan.recommended) - (idOf(a) === plan.recommended));
   const small = options.filter((o) => !big.includes(o));
 
-  $("shortcuts").innerHTML = big.map((o) => bigCard(o, options, cycle, transit)).join("");
+  // Best options first; the extra ones wait behind "Show all options" (unless one is selected).
+  const extras = big.filter((o) => o.label === "extra");
+  const showAll = state.showAll || extras.includes(option);
+  const visible = showAll ? big : big.filter((o) => o.label !== "extra");
+  $("shortcuts").innerHTML = visible.map((o) => bigCard(o, options, cycle, transit)).join("")
+    + (extras.length ? `<button id="show-all" class="show-all" type="button">${showAll ? "Show fewer options" : `Show all options (${extras.length} more)`}</button>` : "");
+  $("show-all")?.addEventListener("click", () => { state.showAll = !showAll; selectOption(state.selected); });
   $("baseline").innerHTML = small.length ? `<span class="b-title">Compare</span>` + small.map((o) => `
     <button class="pill" type="button" data-id="${idOf(o)}" aria-pressed="${idOf(o) === state.selected}">
       <span class="pill-ico ${o.type}">${MODE_ICON[o.type]}</span>
