@@ -12,9 +12,11 @@ VBB = "https://v6.vbb.transport.rest"
 BROUTER = "https://brouter.de/brouter"
 HEADERS = {"User-Agent": "BerlinHop/0.1 (student project, non-commercial; github.com/bashar-m-ai)"}
 
-TRAM_ONLY = {
-    "tram": "true", "bus": "false", "subway": "false", "suburban": "false",
-    "regional": "false", "express": "false", "ferry": "false",
+# Transport that may carry your bike (HQ decision, 26 Nov): tram, U-Bahn, S-Bahn.
+BIKE_TRANSPORT = ("tram", "subway", "suburban")
+BIKE_TRANSPORT_ONLY = {
+    "tram": "true", "subway": "true", "suburban": "true",
+    "bus": "false", "regional": "false", "express": "false", "ferry": "false",
 }
 
 client = httpx.AsyncClient(headers=HEADERS, timeout=20)
@@ -34,18 +36,20 @@ async def search_places(query: str) -> list[dict]:
     return response.json()
 
 
-async def tram_stops_near(lat: float, lon: float, metres: int) -> list[dict]:
-    """Tram stops within `metres` of a point, nearest first."""
+async def bike_stations_near(lat: float, lon: float, metres: int) -> list[dict]:
+    """Tram, U-Bahn and S-Bahn stops within `metres` of a point, nearest first."""
     response = await client.get(f"{VBB}/locations/nearby", params={
         "latitude": lat, "longitude": lon, "distance": metres, "results": 40,
         "stops": "true", "poi": "false", "linesOfStops": "false",
     })
     response.raise_for_status()
-    return [s for s in response.json() if (s.get("products") or {}).get("tram")]
+    return [s for s in response.json()
+            if any((s.get("products") or {}).get(p) for p in BIKE_TRANSPORT)]
 
 
 async def journeys(origin: dict, destination: dict, departure: datetime,
-                   tram_only: bool = False, bike: bool = False, results: int = 3) -> list[dict]:
+                   bike_transport_only: bool = False, bike: bool = False, results: int = 3,
+                   max_transfers: int | None = None) -> list[dict]:
     """origin/destination: {"id": stop id} or {"lat", "lon", "name"}."""
     params = {
         "departure": departure.isoformat(), "results": results,
@@ -54,8 +58,10 @@ async def journeys(origin: dict, destination: dict, departure: datetime,
     }
     params.update(_place_params("from", origin))
     params.update(_place_params("to", destination))
-    if tram_only:
-        params.update(TRAM_ONLY)
+    if bike_transport_only:
+        params.update(BIKE_TRANSPORT_ONLY)
+    if max_transfers is not None:
+        params["transfers"] = max_transfers
     response = await client.get(f"{VBB}/journeys", params=params)
     response.raise_for_status()
     return response.json().get("journeys", [])

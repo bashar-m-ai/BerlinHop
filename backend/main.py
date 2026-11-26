@@ -81,8 +81,10 @@ async def plan(
         return hit
     origin = {"lat": from_lat, "lon": from_lon, "name": from_name}
     destination = {"lat": to_lat, "lon": to_lon, "name": to_name}
+    started = time.time()
     try:
         result = await plan_trip(origin, destination, departure)
+        result["seconds"] = round(time.time() - started, 1)
     except Exception as error:
         logging.getLogger("berlinhop").warning("plan failed: %r", error)
         return JSONResponse({"error": "No route could be calculated right now"}, status_code=502)

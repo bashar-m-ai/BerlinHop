@@ -134,12 +134,13 @@ function showPlan(plan) {
   answer.className = `answer ${plan.recommendation}`;
   $("r-note").textContent = plan.demo
     ? "Demo trip with example times. Not real routing."
-    : "Real routes: cycling by BRouter (OpenStreetMap), public transport by VBB. Bike + tram is experimental: only trams marked as bike-friendly are used.";
+    : "Real routes: cycling by BRouter (OpenStreetMap), public transport by VBB. Bike + train is experimental: only trams, U-Bahn and S-Bahn that take bikes are used." + (plan.seconds ? ` Calculated in ${plan.seconds} s.` : "");
 
   const why = plan.problems && plan.problems.bike_tram;
-  $("r-missing").innerHTML = why
-    ? `<b>No bike + tram option for this trip.</b> ${why.includes("No tram") ? "No tram that takes bikes runs nearby." : "The bike + tram check failed this time. Try again in a moment."}`
-    : "";
+  $("r-missing").innerHTML = !why ? ""
+    : why.kind === "none"
+      ? `<b>No bike + train option for this trip.</b> ${why.message}.`
+      : `<b>The bike + train check failed this time.</b> A service didn't answer. Try again in a moment.`;
   $("r-missing").classList.toggle("hidden", !why);
   selectOption(plan.recommended);
 }
@@ -164,6 +165,7 @@ function selectOption(type) {
 
   $("r-compare").innerHTML = compareLines(option, plan.options);
   $("r-legs").innerHTML = option.legs.map(legRow).join("");
+  $("r-ticket").classList.toggle("hidden", type !== "bike_tram");
 
   $("options").innerHTML = plan.options.map((o) => `
     <button class="opt ${o.type === type ? "selected" : ""}" data-type="${o.type}">
@@ -183,7 +185,7 @@ function compareLines(option, options) {
   for (const other of options) {
     if (other.type === option.type) continue;
     const diff = other.minutes - option.minutes;
-    const name = other.type === "cycle" ? "cycling" : other.type === "transit" ? "transit" : "bike + tram";
+    const name = other.type === "cycle" ? "cycling" : other.type === "transit" ? "transit" : other.title.toLowerCase();
     const timeText = diff > 0 ? `<b>${diff} min faster</b> than ${name}`
       : diff < 0 ? `<b>${-diff} min slower</b> than ${name}` : `<b>Same time</b> as ${name}`;
     lines.push(`<p class="compare"><span class="ico green">${IC.clock}</span><span>${timeText} (${other.minutes} min)</span></p>`);
@@ -227,6 +229,8 @@ $("back").addEventListener("click", () => {
 
 // ---------- Drawing on the map ----------
 const LEG_STYLE = {
+  subway: { color: "#115d91", width: 6 },
+  suburban: { color: "#008d4f", width: 6 },
   push: { color: "#8a8a8a", width: 3, dash: [0.4, 1.4] },
   bike: { color: "#212121", width: 4, dash: [0.6, 1.6] },
   walk: { color: "#8a8a8a", width: 3, dash: [0.4, 1.4] },
@@ -268,7 +272,7 @@ async function drawRoute(option) {
       const first = leg.coords[0];
       const mid = leg.coords[Math.floor(leg.coords.length / 2)];
       label(`<div class="stop"><i></i>${leg.from}</div>`, first);
-      label(`<div class="tag-line">${LEG_ICON[leg.mode] || ""}${leg.line}</div>`, mid, "right");
+      label(`<div class="tag-line ${leg.mode}">${LEG_ICON[leg.mode] || ""}${leg.line}</div>`, mid, "right");
       if (leg.bike_on_board) label(`<div class="tag-bike">Bike on board</div>`, mid, "top-left");
       label(`<div class="stop"><i></i>${leg.to}</div>`, leg.coords[leg.coords.length - 1]);
     }
