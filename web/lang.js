@@ -40,7 +40,7 @@ const DE = [
   [/[Ss]ame cycling/g, "Gleich viel Rad"], [/^Your bike, door to door$/, "Dein Rad, Tür zu Tür"],
   [/^No cycling$/, "Kein Rad"], [/No cycling · /g, "Kein Rad · "], [/^No changes$/, "Kein Umstieg"], [/^1 change$/, "1 Umstieg"],
   [/^(\d+) changes$/, "$1 Umstiege"], [/^Timetable$/, "Fahrplan"], [/^Experimental$/, "Experimentell"],
-  [/^Compare$/, "Vergleich"], [/^Show steps$/, "Schritte zeigen"], [/^Steps$/, "Schritte"], [/^Hide steps$/, "Schritte ausblenden"],
+  [/^Compare$/, "Vergleich"], [/^Show steps$/, "Schritte zeigen"], [/^Steps$/, "Schritte"], [/^🕒 Leave (\d\d:\d\d)/, "🕒 Los um $1"], [/ · (\S+) at (\d\d:\d\d)/, " · $1 um $2"], [/\(in (\d+) min\)/, "(in $1 Min.)"], [/^Arrive$/, "Ankunft"], [/^Hide steps$/, "Schritte ausblenden"],
   [/^Cycle to (.+)$/, "Mit dem Rad zu $1"], [/^Wait for (.+)$/, "Warten auf $1"], [/^Leaves (.+)$/, "Abfahrt $1"],
   [/^Ride (.+) with your bike$/, "Mit Rad in der $1"], [/^Take (.+)$/, "$1 nehmen"], [/^Get off at (.+)$/, "Aussteigen: $1"],
   [/^Change at (.+)$/, "Umsteigen: $1"], [/^To (.+) · leaves (.+)$/, "In die $1 · Abfahrt $2"],

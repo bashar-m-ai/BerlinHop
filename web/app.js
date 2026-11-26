@@ -329,7 +329,9 @@ function selectOption(id) {
     $("t-buy").href = android ? "https://play.google.com/store/apps/details?id=de.eos.uptrade.android.fahrinfo.berlin"
       : "https://apps.apple.com/app/id284971745";
   }
-  $("r-legs").innerHTML = option.legs.map(legRow).join("");
+  const starts = legStarts(option);
+  $("r-legs").innerHTML = option.legs.map((l, i) => legRow(l, starts[i])).join("")
+    + `<li class="arrive"><span class="li-icon arrive"><span>${IC.flag || "🏁"}</span></span><span class="li-text"><b>Arrive</b></span><span class="li-min"><b>${clock(option.arrival) || hhmm(new Date(starts[0].getTime() + option.minutes * 60000))}</b></span></li>`;
   drawRoute(option);
 }
 
@@ -354,6 +356,7 @@ function bigCard(o, options, cycle, transit) {
         <span class="c-time"><span class="c-min">${o.minutes}<small> min</small></span><span class="c-arr">Arrive ${clock(o.arrival)}</span></span>
       </span>
       <span class="c-reason">${reasonFor(o, cycle, transit)}</span>
+      ${o.type !== "cycle" && timeLine(o) ? `<span class="c-when">🕒 ${timeLine(o)}</span>` : ""}
       <span class="c-facts">
         <span>${IC.bike}${o.cycling_minutes ? `${o.cycling_minutes} min · ${(o.cycling_metres / 1000).toFixed(1)} km` : "No cycling"}</span>
         ${o.type === "cycle" ? "" : `<span>${IC.change}${o.transfers === 0 ? "No changes" : o.transfers === 1 ? "1 change" : `${o.transfers} changes`}</span>`}
@@ -440,12 +443,12 @@ function moreLines(option, options) {
   return lines.map((l) => `<p>${l}</p>`).join("");
 }
 
-function legRow(leg) {
+function legRow(leg, start) {
   let title, sub = "";
   if (leg.mode === "bike") { title = `Cycle to ${esc(leg.to)}`; sub = leg.metres ? `${(leg.metres / 1000).toFixed(1)} km` : ""; }
   else if (leg.mode === "push") title = `Push your bike to ${esc(leg.to)}`;
   else if (leg.mode === "walk") title = `Walk to ${esc(leg.to)}`;
-  else if (leg.mode === "wait") { title = `Wait for ${esc(leg.line)}`; sub = `Leaves ${clock(leg.arrival)}`; }
+  else if (leg.mode === "wait") { title = `Wait for ${esc(leg.line)}`; sub = `Leaves ${clock(leg.arrival) || (start ? hhmm(new Date(start.getTime() + leg.minutes * 60000)) : "")}`; }
   else if (leg.mode === "change") { title = `Change at ${esc(leg.from)}`; sub = `To ${esc(leg.line)} · leaves ${clock(leg.arrival)}`; }
   else {
     title = leg.bike_on_board ? `Ride ${esc(leg.line)} with your bike` : `Take ${esc(leg.line)}`;
@@ -454,7 +457,7 @@ function legRow(leg) {
   }
   return `<li class="${leg.mode}"><span class="li-icon ${leg.mode}"><span>${LEG_ICON[leg.mode] || ""}</span></span>
     <span class="li-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>
-    <span class="li-min">${leg.minutes} min</span></li>`;
+    <span class="li-min">${start ? `<b>${hhmm(start)}</b>` : ""}${leg.minutes} min</span></li>`;
 }
 
 // ---------- Steps toggle ----------
@@ -602,6 +605,29 @@ async function drawRoute(option) {
 }
 
 // ---------- Helpers ----------
+function legStarts(o) {
+  let t = o.departure ? new Date(o.departure)
+    : o.arrival ? new Date(new Date(o.arrival) - o.minutes * 60000) : new Date();
+  return (o.legs || []).map((l) => {
+    const start = l.departure ? new Date(l.departure) : t;
+    t = l.arrival ? new Date(l.arrival) : new Date(start.getTime() + (l.minutes || 0) * 60000);
+    return start;
+  });
+}
+function hhmm(d) { return clock(d.toISOString()); }
+// The light time line on a card: when to leave, and when the train/tram goes
+function timeLine(o) {
+  if (!o.legs?.length) return "";
+  const starts = legStarts(o);
+  const i = o.legs.findIndex((l) => l.line && ["tram", "subway", "suburban"].includes(l.mode));
+  let txt = `Leave ${hhmm(starts[0])}`;
+  if (i >= 0) {
+    const mins = Math.round((starts[i] - Date.now()) / 60000);
+    txt += ` · ${esc(o.legs[i].line)} at ${hhmm(starts[i])}` + (mins >= 0 && mins <= 60 ? ` (in ${mins} min)` : "");
+  }
+  return txt;
+}
+
 function clock(iso) {
   return iso ? new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }) : "";
 }

@@ -377,3 +377,8 @@ svg { width: 100%; height: 100%; display: block; }
 .c-steps { font-size: 13px; font-weight: 700; color: var(--text); background: #f1f1f4; border-radius: 999px; padding: 6px 12px; }
 .c-steps i { font-style: normal; font-size: 11px; }
 #details.inline-steps { margin: -6px 4px 12px; padding: 12px; background: #fafafb; border-radius: 0 0 16px 16px; border: 1px solid var(--line); border-top: 0; }
+
+/* Times */
+.c-when { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+.li-min { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.li-min b { font-size: 14px; color: var(--text); }
