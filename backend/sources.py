@@ -50,23 +50,40 @@ async def _vbb_get(path, params):
 
 
 async def search_places(query: str) -> list[dict]:
-    """Ask VBB first. If VBB is down or busy, fall back to Photon (OpenStreetMap search, free, no key)."""
-    try:
-        found = await _vbb_get("/locations", {
+    """Address search must feel instant, even while many trips are being planned:
+    ask VBB and Photon (OpenStreetMap) at the same time, outside the planning queue, and use the first good answer."""
+    async def vbb():
+        _counts["vbb"] += 1
+        r = await client.get(f"{VBB}/locations", params={
             "query": query, "results": 12, "addresses": "true", "poi": "true",
-            "stops": "true", "fuzzy": "true", "linesOfStops": "false",
-        })
-        if found:
-            return found
-    except Exception as error:
-        log.warning("VBB search failed, using Photon: %r", error)
-    return await photon_search(query)
+            "stops": "true", "fuzzy": "true", "linesOfStops": "false"}, timeout=4)
+        r.raise_for_status()
+        return r.json()
+
+    tasks = {asyncio.create_task(vbb()): "vbb", asyncio.create_task(photon_search(query)): "photon"}
+    results = {}
+    try:
+        for done in asyncio.as_completed(list(tasks), timeout=6):
+            try:
+                found = await done
+            except Exception as error:
+                log.warning("search source failed: %r", error)
+                continue
+            if found:
+                results[len(results)] = found
+                break                                   # first good answer wins
+    except asyncio.TimeoutError:
+        pass
+    finally:
+        for t in tasks:
+            t.cancel()
+    return results.get(0, [])
 
 
 async def photon_search(query: str) -> list[dict]:
     response = await client.get("https://photon.komoot.io/api/", params={
         "q": query, "limit": 10, "lat": 52.52, "lon": 13.405, "bbox": "12.95,52.30,13.85,52.72",
-    }, timeout=8)
+    }, timeout=5)
     response.raise_for_status()
     places = []
     for f in response.json().get("features", []):
@@ -109,7 +126,7 @@ def bike_lines(stop: dict) -> list[tuple[str, str]]:
 
 async def journeys(origin: dict, destination: dict, departure: datetime,
                    bike_transport_only: bool = False, bike: bool = False, results: int = 3,
-                   max_transfers: int | None = None, stopovers: bool = False) -> list[dict]:
+                   max_transfers: int | None = None, stopovers: bool = False, tram_only: bool = False) -> list[dict]:
     """origin/destination: {"id": stop id} or {"lat", "lon", "name"}."""
     params = {
         "departure": departure.isoformat(), "results": results,
@@ -120,17 +137,19 @@ async def journeys(origin: dict, destination: dict, departure: datetime,
     params.update(_place_params("to", destination))
     if bike_transport_only:
         params.update(BIKE_TRANSPORT_ONLY)
+    if tram_only:                      # e.g. "M13 from here to there": only trams, so VBB can't swap in a U-Bahn
+        params.update(BIKE_TRANSPORT_ONLY | {"subway": "false", "suburban": "false"})
     if max_transfers is not None:
         params["transfers"] = max_transfers
     return (await _vbb_get("/journeys", params)).get("journeys", [])
 
 
-async def line_routes(stop_id: str, departure: datetime, max_trips: int = 6) -> list[dict]:
+async def line_routes(stop_id: str, departure: datetime, max_trips: int = 4) -> list[dict]:
     """Follow the lines themselves: which tram / U-Bahn / S-Bahn leave this stop soon, and every stop
     each one calls at afterwards. Returns [{"line", "product", "stops": [VBB stop, ...]}]."""
     from urllib.parse import quote
     data = await _vbb_get(f"/stops/{quote(str(stop_id), safe='')}/departures", {
-        "when": departure.isoformat(), "duration": 30, "results": 30, "remarks": "false", "linesOfStops": "false",
+        "when": departure.isoformat(), "duration": 30, "results": 120, "remarks": "false", "linesOfStops": "false",
         "bus": "false", "ferry": "false", "regional": "false", "express": "false",
     })
     departures = data.get("departures", []) if isinstance(data, dict) else data
@@ -141,6 +160,7 @@ async def line_routes(stop_id: str, departure: datetime, max_trips: int = 6) -> 
         if line.get("product") in BIKE_TRANSPORT and d.get("tripId") and key not in seen:
             seen.add(key)
             picked.append(d)
+    picked.sort(key=lambda d: d["line"].get("product") != "tram")   # trams first: easiest with a bike
     picked = picked[:max_trips]
 
     async def trip(d):

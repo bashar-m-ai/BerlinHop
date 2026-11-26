@@ -53,7 +53,7 @@ MAX_TRAM_LINES = 3          # show up to 3 different tram lines
 TRAM_MAX_LATER = 30         # the tram option is always shown, unless it is absurd (30+ min slower)
 SHOW_ALL_OPTIONS = True    # testing: show every real option, not just the best 2-3
 SHOW_ALL_MAX_LATER = 25    # ...but nothing more than 25 min slower than the fastest
-RELAXED_MAX_LATER = 16      # "most relaxed": one long seated ride, may arrive up to 16 min after the fastest
+RELAXED_MAX_LATER = 25      # "most relaxed": fewest changes + longest calm ride, up to 25 min after the fastest
 RELAXED_MIN_EXTRA_RIDE = 5  # ...and sits on board at least 5 min longer than the fastest        # ... and at most 10 min later
 
 
@@ -437,11 +437,11 @@ def _choose(built):
     def on_board(o):
         return o["minutes"] - o["cycling_minutes"] - (o.get("wait_minutes") or 0)
 
-    relaxed = [o for o in options if o not in chosen and distinct(o) and o["transfers"] == 0
-               and on_board(o) >= on_board(fastest) + RELAXED_MIN_EXTRA_RIDE
+    # "Most relaxed" is always shown when another real option exists: fewest changes, longest calm ride.
+    relaxed = [o for o in options if o not in chosen and distinct(o)
                and o["minutes"] <= fastest["minutes"] + RELAXED_MAX_LATER]
     if relaxed:
-        pick = max(relaxed, key=lambda o: (on_board(o) - o["cycling_minutes"], -o["minutes"]))
+        pick = min(relaxed, key=lambda o: (o["transfers"], -(on_board(o) - o["cycling_minutes"]), o["minutes"]))
         pick["label"] = "relaxed"
         chosen.append(pick)
 

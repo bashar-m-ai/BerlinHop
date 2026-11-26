@@ -332,7 +332,7 @@ function selectOption(id) {
   }
   const starts = legStarts(option);
   $("r-legs").innerHTML = option.legs.map((l, i) => legRow(l, starts[i])).join("")
-    + `<li class="arrive"><span class="li-icon arrive"><span>${IC.flag || "🏁"}</span></span><span class="li-text"><b>Arrive</b></span><span class="li-min"><b>${clock(option.arrival) || hhmm(new Date(starts[0].getTime() + option.minutes * 60000))}</b></span></li>`;
+    + `<li class="arrive"><span class="li-icon arrive"><span>${IC.flag || "🏁"}</span></span><span class="li-text"><b>Arrive</b></span><span class="li-min"><b class="tclock">${clock(option.arrival) || hhmm(new Date(starts[0].getTime() + option.minutes * 60000))}</b></span></li>`;
   drawRoute(option);
 }
 
@@ -375,7 +375,9 @@ function strip(o) {
     const width = Math.max(14, (l.minutes / total) * 100);
     const kind = ["tram", "subway", "suburban", "bus", "regional"].includes(l.mode) ? l.mode : l.mode === "change" ? "wait" : l.mode;
     const name = kind === "bike" ? IC.bike : kind === "wait" ? IC.wait : kind === "walk" ? IC.walk : esc(l.line || "");
-    return `<span class="seg ${kind}" style="flex:${width}"><span class="seg-ico">${name}</span><b>${l.minutes}</b></span>`;
+    const colour = l.line && ["tram", "subway", "suburban"].includes(l.mode)
+      ? `;background:${lineColor(l.line, l.mode)};color:${DARK_TEXT.has(l.line) ? "#212121" : "#fff"}` : "";
+    return `<span class="seg ${kind}" style="flex:${width}${colour}"><span class="seg-ico">${name}</span><b>${l.minutes}</b></span>`;
   }).join("")}</span>`;
 }
 
@@ -459,7 +461,7 @@ function legRow(leg, start) {
   }
   return `<li class="${leg.mode}"><span class="li-icon ${leg.mode}"><span>${LEG_ICON[leg.mode] || ""}</span></span>
     <span class="li-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>
-    <span class="li-min">${start ? `<b>${hhmm(start)}</b>` : ""}<small>${leg.minutes} min</small></span></li>`;
+    <span class="li-min">${start ? `<b class="tclock">${hhmm(start)}</b>` : ""}<small>${leg.minutes} min</small></span></li>`;
 }
 
 // ---------- Steps toggle ----------
@@ -489,8 +491,10 @@ selectOption = function (id) {
     $("details").classList.add("inline-steps");
     $("details").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } else {
-    if ($("details").classList.contains("inline-steps")) $("details").classList.add("hidden");
     $("details").classList.remove("inline-steps");
+    // a "Compare" pill (no big card): show its steps right away; otherwise keep the steps closed
+    const hasCard = document.querySelector(`.card[data-id="${state.selected}"]`);
+    $("details").classList.toggle("hidden", !!hasCard);
   }
 };
 
