@@ -14,7 +14,7 @@ DEMO_PLAN = {
   "lon": 13.4195
  },
  "recommendation": "easier",
- "recommended": "bike_tram",
+ "recommended": "combo-1",
  "problems": [],
  "options": [
   {
@@ -141,7 +141,12 @@ DEMO_PLAN = {
       ]
      ]
     }
-   ]
+   ],
+   "id": "combo-1",
+   "label": "fastest",
+   "wait_minutes": 3,
+   "transfers": 0,
+   "cycling_metres": 3600
   },
   {
    "type": "cycle",
@@ -184,7 +189,12 @@ DEMO_PLAN = {
       ]
      ]
     }
-   ]
+   ],
+   "id": "cycle",
+   "label": "bike_only",
+   "wait_minutes": 0,
+   "transfers": 0,
+   "cycling_metres": 8100
   },
   {
    "type": "transit",
@@ -284,7 +294,12 @@ DEMO_PLAN = {
       ]
      ]
     }
-   ]
+   ],
+   "id": "transit",
+   "label": "transit_only",
+   "wait_minutes": 2,
+   "transfers": 1,
+   "cycling_metres": 0
   }
  ]
 }

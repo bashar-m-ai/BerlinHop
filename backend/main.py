@@ -58,32 +58,48 @@ async def search(q: str = Query(min_length=2, max_length=80)):
     except Exception:
         return JSONResponse({"error": "Search is not available right now"}, status_code=502)
     places = []
+    words = [w for w in _plain(q).split() if len(w) >= 3]
     for item in found:
         lat = item.get("latitude") or (item.get("location") or {}).get("latitude")
         lon = item.get("longitude") or (item.get("location") or {}).get("longitude")
-        if lat is None or lon is None:
-            continue
+        if lat is None or lon is None or not (52.30 <= lat <= 52.72 and 12.95 <= lon <= 13.85):
+            continue                                   # only Berlin and its edge
         name = (item.get("name") or item.get("address") or "").replace(" (Berlin)", "")
+        plain_name = _plain(name)
+        if words and not any(w[:4] in plain_name for w in words):
+            continue                                   # drop fuzzy matches that share nothing with the search
         kind = "stop" if item.get("type") in ("stop", "station") else "poi" if item.get("poi") else "address"
         places.append({"name": name, "lat": lat, "lon": lon, "kind": kind})
+        if len(places) == 8:
+            break
     _cache[key] = (time.time(), places)
     return places
+
+
+def _plain(text):
+    text = text.lower()
+    for a, b in (("ß", "ss"), ("ä", "a"), ("ö", "o"), ("ü", "u"), ("é", "e"), ("-", " "), (".", " "), (",", " ")):
+        text = text.replace(a, b)
+    return text
 
 
 @app.get("/api/plan")
 async def plan(
     from_lat: float, from_lon: float, from_name: str,
     to_lat: float, to_lon: float, to_name: str,
+    debug: bool = False,
 ):
     departure = datetime.now(BERLIN).replace(second=0, microsecond=0)
-    key = f"plan:{from_lat:.4f},{from_lon:.4f}:{to_lat:.4f},{to_lon:.4f}:{departure:%H%M}"
+    key = f"plan:{from_lat:.4f},{from_lon:.4f}:{to_lat:.4f},{to_lon:.4f}:{departure:%H%M}:{debug}"
     if (hit := _cached(key, 60)) is not None:
         return hit
     origin = {"lat": from_lat, "lon": from_lon, "name": from_name}
     destination = {"lat": to_lat, "lon": to_lon, "name": to_name}
     started = time.time()
     try:
-        result = await plan_trip(origin, destination, departure)
+        sources.reset_counts()
+        result = await plan_trip(origin, destination, departure, debug=debug)
+        result["requests"] = sources.counts()
         result["seconds"] = round(time.time() - started, 1)
     except Exception as error:
         logging.getLogger("berlinhop").warning("plan failed: %r", error)

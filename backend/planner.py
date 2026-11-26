@@ -1,63 +1,57 @@
-"""Builds the three journeys for one trip, all from the same departure time:
+"""Builds every journey for one trip, all from the same departure time:
 
-1. cycle     - your bike all the way (BRouter)
-2. transit   - public transport, walking to and from stops (VBB)
-3. bike_tram - your bike to a station, bike on board (tram, U-Bahn or S-Bahn), bike to the end
+1. cycle      - your bike all the way (BRouter)
+2. transit    - public transport without a bike (VBB), for comparison
+3. combined   - your bike + tram / U-Bahn / S-Bahn + your bike: up to three distinct alternatives
+                (fastest, less cycling, more active), found by combos.py
 """
 import asyncio
 import logging
 import math
 from datetime import datetime, timedelta
 
-from . import sources
-from .shortcut_finder import option_for, recommend
+from . import combos, sources
+from .combos import NoOption
+from .shortcut_finder import recommend
 
-BOARDING_BUFFER = timedelta(minutes=2)  # time to get the bike to the platform
-# Settings we expect to tune after the exhibition (HQ: keep them configurable)
-BIKE_REACH = 3000          # metres: how far we will cycle to reach a station
-MAX_BOARDING_STOPS = 4     # how many nearby stations we check properly
-MAX_COMBINATIONS = 3       # how many full bike + transit journeys we build
-MAX_TRANSFERS = 1          # direct rides first; at most one change
-BIKE_PRODUCTS = {"tram", "subway", "suburban"}
 log = logging.getLogger("berlinhop")
 
 
-class NoOption(Exception):
-    """A journey type that does not exist for this trip. Not an error: an honest answer."""
-
-
-async def plan_trip(origin: dict, destination: dict, departure: datetime) -> dict:
-    """origin/destination: {"lat", "lon", "name"}."""
+async def plan_trip(origin: dict, destination: dict, departure: datetime, debug: bool = False) -> dict:
     results = await asyncio.gather(
         _cycle(origin, destination, departure),
         _transit(origin, destination, departure),
-        _bike_tram(origin, destination, departure),
+        combos.search(origin, destination, departure, HELPERS),
         return_exceptions=True,
     )
-    cycle, transit, combined = [r if isinstance(r, dict) else None for r in results]
+    cycle, transit, combined = results
     problems = {}
-    for name, r in zip(("cycle", "transit", "bike_tram"), results):
+    for name, r in zip(("cycle", "transit", "combined"), results):
         if isinstance(r, NoOption):
             problems[name] = {"kind": "none", "message": str(r)}
         elif isinstance(r, Exception):
             problems[name] = {"kind": "failed", "message": str(r) or type(r).__name__}
             log.warning("%s failed: %r", name, r)
+    cycle = cycle if isinstance(cycle, dict) else None
+    transit = transit if isinstance(transit, dict) else None
+    alternatives, report = combined if isinstance(combined, tuple) else ([], getattr(combined, "report", None))
 
-    options = [o for o in (combined, cycle, transit) if o]
+    for i, option in enumerate(alternatives, start=1):
+        option["id"] = f"combo-{i}"
+    options = alternatives + [o for o in (cycle, transit) if o]
     if not options:
         raise RuntimeError("No journey could be calculated")
 
-    answer = recommend(cycle, transit, combined)
-    return {
-        "demo": False,
-        "departure": departure.isoformat(),
+    answer, recommended_id = recommend(cycle, transit, alternatives)
+    result = {
+        "demo": False, "departure": departure.isoformat(),
         "from": origin, "to": destination,
-        "recommendation": answer,
-        "recommended": option_for(answer) if any(o["type"] == option_for(answer) for o in options)
-        else options[0]["type"],
-        "options": options,
-        "problems": problems,
+        "recommendation": answer, "recommended": recommended_id,
+        "options": options, "problems": problems,
     }
+    if debug:
+        result["search"] = report
+    return result
 
 
 # ---------- 1. cycling all the way ----------
@@ -65,160 +59,110 @@ async def plan_trip(origin: dict, destination: dict, departure: datetime) -> dic
 async def _cycle(origin, destination, departure):
     ride = await sources.bike_route(_lonlat(origin), _lonlat(destination))
     minutes = _minutes(ride["seconds"])
-    arrival = departure + timedelta(seconds=ride["seconds"])
     return {
-        "type": "cycle", "title": "Cycle all the way",
-        "minutes": minutes, "cycling_minutes": minutes,
-        "departure": departure.isoformat(), "arrival": arrival.isoformat(),
+        "id": "cycle", "type": "cycle", "label": "bike_only", "title": "Cycle all the way",
+        "minutes": minutes, "cycling_minutes": minutes, "cycling_metres": ride["metres"],
+        "wait_minutes": 0, "transfers": 0,
+        "departure": departure.isoformat(),
+        "arrival": (departure + timedelta(seconds=ride["seconds"])).isoformat(),
         "live": False, "experimental": False,
         "legs": [_bike_leg(origin["name"], destination["name"], ride, departure)],
     }
 
 
-# ---------- 2. public transport ----------
+# ---------- 2. public transport (no bike) ----------
 
 async def _transit(origin, destination, departure):
-    found = await sources.journeys(origin, destination, departure, results=3)  # normal trip, no bike
+    found = await sources.journeys(origin, destination, departure, results=3)
     found = [j for j in found if _public_legs(j)]
     if not found:
         raise NoOption("No public transport journey found")
     best = min(found, key=lambda j: _time(j["legs"][-1]["arrival"]))
     arrival = _time(best["legs"][-1]["arrival"])
-    legs = [_vbb_leg(leg) for leg in best["legs"]]
-    first_line = next((l["line"] for l in legs if l["line"]), "")
+    legs, wait, transfers = _with_steps(best["legs"], departure, bike=False)
+    lines = " + ".join(dict.fromkeys(l["line"] for l in legs if l["mode"] not in ("walk", "wait", "change") and l["line"]))
     return {
-        "type": "transit", "title": f"Public transport · {first_line}".strip(" ·"),
-        "minutes": _minutes((arrival - departure).total_seconds()), "cycling_minutes": 0,
+        "id": "transit", "type": "transit", "label": "transit_only", "title": f"Public transport · {lines}",
+        "minutes": _minutes((arrival - departure).total_seconds()), "cycling_minutes": 0, "cycling_metres": 0,
+        "wait_minutes": wait, "transfers": transfers,
         "departure": departure.isoformat(), "arrival": arrival.isoformat(),
         "live": any(l["live"] for l in legs), "experimental": False,
         "legs": legs,
     }
 
 
-# ---------- 3. own bike + tram ----------
+# ---------- 3. one combined journey for a given (board, exit) station pair ----------
 
-async def _bike_tram(origin, destination, departure):
-    """Berlin Hop's own idea: with a bike you can reach stations that are too far to walk to.
-
-    Step 1: find tram, U-Bahn and S-Bahn stations within cycling distance of the start
-            (our search, not VBB's walking choice)
-    Step 2: for each, ask VBB which connection (bikes allowed, max one change) goes towards
-            the destination and where to get off
-    Step 3: cycle to the station, wait, ride with the bike, cycle to the destination; keep the best
-    """
-    pairs = []
-
-    # Step 1a: stops within cycling distance of the start, spread out (not all on one street corner)
-    nearby = await sources.bike_stations_near(origin["lat"], origin["lon"], BIKE_REACH)
-    boarding = []
-    for stop in nearby:
-        candidate = _stop(stop)
-        if all(_far_apart(candidate, b) for b in boarding):
-            boarding.append(candidate)
-        if len(boarding) == MAX_BOARDING_STOPS:
-            break
-
-    # Step 2: from each boarding stop, which tram (bikes allowed) goes towards the destination?
-    for board in boarding:
-        try:
-            found = await sources.journeys({"id": board["id"]}, destination, departure,
-                                           bike_transport_only=True, bike=True, results=1,
-                                           max_transfers=MAX_TRANSFERS)
-        except Exception:
-            continue
-        for journey in found:
-            public = _public_legs(journey)
-            if public and _bike_ok(public):
-                alight = _stop(public[-1]["destination"])
-                if alight["id"] != board["id"] and (board, alight) not in pairs:
-                    pairs.append((board, alight))
-
-    # Step 1b: also keep VBB's own walking-based suggestion as one more candidate
-    try:
-        found = await sources.journeys(origin, destination, departure, bike_transport_only=True,
-                                       bike=True, results=1, max_transfers=MAX_TRANSFERS)
-        for journey in found:
-            public = _public_legs(journey)
-            if public and _bike_ok(public):
-                pair = (_stop(public[0]["origin"]), _stop(public[-1]["destination"]))
-                if pair[0]["id"] != pair[1]["id"] and pair not in pairs:
-                    pairs.append(pair)
-    except Exception:
-        pass
-
-    if not pairs:
-        raise NoOption(f"No tram, U-Bahn or S-Bahn that takes bikes runs within {BIKE_REACH // 1000} km of the start")
-
-    # Step 3: build each full journey with real cycling legs and the next real tram
-    candidates, errors = [], []
-    for board, alight in pairs[:MAX_COMBINATIONS]:
-        try:
-            option = await _bike_tram_via(origin, destination, departure, board, alight)
-            if option:
-                candidates.append(option)
-        except Exception as error:
-            errors.append(str(error) or type(error).__name__)
-    if not candidates:
-        if errors:
-            raise RuntimeError(errors[0])
-        raise NoOption("No connection that takes bikes fits this trip right now")
-    return min(candidates, key=lambda c: (c["minutes"], c["cycling_minutes"]))
-
-
-def _far_apart(a, b, metres=250):
-    dlat = (a["lat"] - b["lat"]) * 111_000
-    dlon = (a["lon"] - b["lon"]) * 68_000  # at Berlin's latitude
-    return (dlat * dlat + dlon * dlon) ** 0.5 > metres
-
-
-async def _bike_tram_via(origin, destination, departure, board, alight):
-    to_stop = await sources.bike_route(_lonlat(origin), _lonlat(board))
-    from_stop = await sources.bike_route(_lonlat(alight), _lonlat(destination))
-    at_stop = departure + timedelta(seconds=to_stop["seconds"])
-    found = await sources.journeys({"id": board["id"]}, {"id": alight["id"]}, at_stop + BOARDING_BUFFER,
+async def build_combined(origin, destination, departure, board, exit_):
+    to_station = await sources.bike_route(_lonlat(origin), _lonlat(board))
+    from_station = await sources.bike_route(_lonlat(exit_), _lonlat(destination))
+    at_station = departure + timedelta(seconds=to_station["seconds"])
+    found = await sources.journeys({"id": board["id"]}, {"id": exit_["id"]}, at_station + combos.BOARDING_BUFFER,
                                    bike_transport_only=True, bike=True, results=1,
-                                   max_transfers=MAX_TRANSFERS)
-    found = [j for j in found if _public_legs(j) and _bike_ok(_public_legs(j))]
+                                   max_transfers=combos.MAX_TRANSFERS)
+    found = [j for j in found if _public_legs(j) and combos._bike_ok(_public_legs(j))[0]]
     if not found:
         return None
-    tram_legs = [_vbb_leg(leg, bike_on_board=True) for leg in found[0]["legs"]]
-    public = _public_legs(found[0])
-    tram_departure = _time(public[0]["departure"])
-    tram_arrival = _time(found[0]["legs"][-1]["arrival"])
-    end = tram_arrival + timedelta(seconds=from_stop["seconds"])
 
-    wait = max(0, _minutes((tram_departure - at_stop).total_seconds()))
-    lines = " + ".join(dict.fromkeys(l["line"] for l in tram_legs if l["line"]))
-    cycling = _minutes(to_stop["seconds"]) + _minutes(from_stop["seconds"])
-    legs = [_bike_leg(origin["name"], board["name"], to_stop, departure)]
-    legs.append({"mode": "wait", "line": public[0]["line"]["name"], "from": board["name"], "to": board["name"],
-                 "minutes": wait, "departure": at_stop.isoformat(), "arrival": tram_departure.isoformat(),
-                 "live": False, "delay_min": None, "bike_on_board": False, "coords": []})
-    for leg in tram_legs:
-        if leg["mode"] == "walk":          # changing platform: you push your bike, you never walk without it
-            if leg["minutes"] == 0:
-                continue
-            leg["mode"] = "push"
-        legs.append(leg)
-    legs.append(_bike_leg(alight["name"], destination["name"], from_stop, tram_arrival))
+    ride_legs, wait, transfers = _with_steps(found[0]["legs"], at_station, bike=True)
+    ride_end = _time(found[0]["legs"][-1]["arrival"])
+    end = ride_end + timedelta(seconds=from_station["seconds"])
+    lines = [l["line"] for l in ride_legs if l["mode"] not in ("push", "wait", "change") and l["line"]]
+    cycling = _minutes(to_station["seconds"]) + _minutes(from_station["seconds"])
 
+    legs = [_bike_leg(origin["name"], board["name"], to_station, departure)]
+    legs += ride_legs
+    legs.append(_bike_leg(exit_["name"], destination["name"], from_station, ride_end))
     return {
-        "type": "bike_tram", "title": f"Your bike + {lines}",
-        "minutes": _minutes((end - departure).total_seconds()), "cycling_minutes": cycling,
+        "type": "bike_tram", "title": "Your bike + " + " + ".join(dict.fromkeys(lines)),
+        "minutes": _minutes((end - departure).total_seconds()),
+        "cycling_minutes": cycling, "cycling_metres": to_station["metres"] + from_station["metres"],
+        "wait_minutes": wait, "transfers": transfers,
         "departure": departure.isoformat(), "arrival": end.isoformat(),
-        "live": any(l["live"] for l in tram_legs), "experimental": True,
-        "board": board, "alight": alight,
-        "legs": legs,
+        "live": any(l["live"] for l in ride_legs), "experimental": True,
+        "board": board, "exit": exit_, "legs": legs,
     }
 
 
+def _with_steps(vbb_legs, ready_at, bike):
+    """Turn VBB legs into clear steps: an explicit wait before the first ride, an explicit change
+    (with its waiting time) between rides. With a bike you push it, you never walk without it."""
+    steps, total_wait, rides = [], 0, 0
+    clock = ready_at
+    previous_ride = None
+    for leg in vbb_legs:
+        if not leg.get("line"):
+            step = _vbb_leg(leg, bike_on_board=False)
+            if step["minutes"] == 0:
+                continue
+            if bike:
+                step["mode"] = "push"
+            steps.append(step)
+            clock = _time(leg["arrival"])
+            continue
+        start = _time(leg["departure"])
+        wait = max(0, _minutes((start - clock).total_seconds()))
+        name = leg["line"]["name"]
+        stop_name = _name(leg["origin"])
+        if previous_ride is None:
+            steps.append(_step("wait", name, stop_name, wait, clock, start))
+        else:
+            steps.append(_step("change", name, stop_name, wait, clock, start, from_line=previous_ride))
+        total_wait += wait
+        steps.append(_vbb_leg(leg, bike_on_board=bike))
+        clock = _time(leg["arrival"])
+        previous_ride = name
+        rides += 1
+    return steps, total_wait, max(0, rides - 1)
+
+
+def _step(mode, line, stop_name, minutes, start, end, from_line=None):
+    return {"mode": mode, "line": line, "from_line": from_line, "from": stop_name, "to": stop_name,
+            "minutes": minutes, "departure": start.isoformat(), "arrival": end.isoformat(),
+            "live": False, "delay_min": None, "bike_on_board": False, "coords": []}
+
+
 # ---------- helpers ----------
-
-def _bike_ok(public_legs):
-    """Every ride must be on transport that carries bikes, and at most one change."""
-    return len(public_legs) <= MAX_TRANSFERS + 1 and all(
-        (leg.get("line") or {}).get("product") in BIKE_PRODUCTS for leg in public_legs)
-
 
 def _public_legs(journey):
     return [leg for leg in journey.get("legs", []) if leg.get("line")]
@@ -281,3 +225,6 @@ def _time(value):
 
 def _minutes(seconds):
     return max(1, math.ceil(seconds / 60)) if seconds > 0 else 0
+
+
+HELPERS = {"stop": _stop, "time": _time, "build": build_combined}

@@ -123,6 +123,9 @@ async function showDemo() {
 }
 
 // ---------- Show the result ----------
+const LABEL = { fastest: "Fastest", less_cycling: "Less cycling", more_active: "More active", bike_only: "Bike only", transit_only: "Transit only" };
+const REASON = { faster: "Faster", easier: "Easier", cycle: "Just cycle", transit: "Take public transport" };
+
 function showPlan(plan) {
   state.plan = plan;
   $("plan").classList.add("hidden");
@@ -130,70 +133,100 @@ function showPlan(plan) {
   $("mode-label").textContent = plan.demo ? "Demo route" : "Real routes";
 
   const answer = $("answer");
-  answer.textContent = ANSWER[plan.recommendation];
+  answer.textContent = `Recommended: ${REASON[plan.recommendation]}`;
   answer.className = `answer ${plan.recommendation}`;
   $("r-note").textContent = plan.demo
     ? "Demo trip with example times. Not real routing."
-    : "Real routes: cycling by BRouter (OpenStreetMap), public transport by VBB. Bike + train is experimental: only trams, U-Bahn and S-Bahn that take bikes are used." + (plan.seconds ? ` Calculated in ${plan.seconds} s.` : "");
+    : "All journeys leave now and count everything until arrival: cycling, waiting, changes and riding. Cycling by BRouter (OpenStreetMap), public transport by VBB. Bike + train is experimental: only trams, U-Bahn and S-Bahn that take bikes."
+      + (plan.seconds ? ` Calculated in ${plan.seconds} s.` : "");
 
-  const why = plan.problems && plan.problems.bike_tram;
+  const why = plan.problems && (plan.problems.combined || plan.problems.bike_tram);
   $("r-missing").innerHTML = !why ? ""
     : why.kind === "none"
       ? `<b>No bike + train option for this trip.</b> ${why.message}.`
       : `<b>The bike + train check failed this time.</b> A service didn't answer. Try again in a moment.`;
   $("r-missing").classList.toggle("hidden", !why);
+
   selectOption(plan.recommended);
 }
 
-function selectOption(type) {
-  const plan = state.plan;
-  const option = plan.options.find((o) => o.type === type);
-  state.selected = type;
+function idOf(o) { return o.id || o.type; }
 
-  $("r-icon").innerHTML = ICON[type];
-  $("r-icon").className = `mode ${type}`;
+function selectOption(id) {
+  const plan = state.plan;
+  const option = plan.options.find((o) => idOf(o) === id) || plan.options[0];
+  state.selected = idOf(option);
+
+  $("r-icon").innerHTML = ICON[option.type];
+  $("r-icon").className = `mode ${option.type}`;
   $("r-title").textContent = option.title;
   $("r-total").textContent = `${option.minutes} min`;
   $("r-arrive").textContent = option.arrival ? `arrive ${clock(option.arrival)}` : "";
 
-  // Labels: is it live, timetable or experimental?
   const chips = [];
+  if (option.label && LABEL[option.label]) chips.push(`<span class="chip label">${LABEL[option.label]}</span>`);
   if (plan.demo) chips.push(`<span class="chip demo">Demo</span>`);
-  else if (type !== "cycle") chips.push(option.live ? `<span class="chip live">Live</span>` : `<span class="chip">Timetable</span>`);
+  else if (option.type !== "cycle") chips.push(option.live ? `<span class="chip live">Live</span>` : `<span class="chip">Timetable</span>`);
   if (option.experimental && !plan.demo) chips.push(`<span class="chip exp">Experimental</span>`);
   $("chips").innerHTML = chips.join("");
 
   $("r-compare").innerHTML = compareLines(option, plan.options);
   $("r-legs").innerHTML = option.legs.map(legRow).join("");
-  $("r-ticket").classList.toggle("hidden", type !== "bike_tram");
+  $("r-ticket").classList.toggle("hidden", option.type !== "bike_tram");
 
   $("options").innerHTML = plan.options.map((o) => `
-    <button class="opt ${o.type === type ? "selected" : ""}" data-type="${o.type}">
-      ${o.type === plan.recommended ? `<span class="best">Best</span>` : ""}
+    <button class="opt ${idOf(o) === state.selected ? "selected" : ""}" data-id="${idOf(o)}">
+      <span class="best ${idOf(o) === plan.recommended ? "" : "plain"}">${LABEL[o.label] || ""}</span>
       <span class="o-icon">${ICON[o.type]}</span>
       <span class="o-min">${o.minutes} min</span>
       <small>${o.cycling_minutes ? `${o.cycling_minutes} min cycling` : "no cycling"}</small>
+      <small>${o.type === "cycle" ? "&nbsp;" : o.transfers ? `${o.transfers} change` : "no change"}</small>
     </button>`).join("");
-  document.querySelectorAll(".opt").forEach((b) =>
-    b.addEventListener("click", () => selectOption(b.dataset.type)));
+  document.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => selectOption(b.dataset.id)));
 
   drawRoute(option);
 }
 
+function nameOf(o) {
+  if (o.type === "cycle") return "cycling";
+  if (o.type === "transit") return "public transport";
+  return `${LABEL[o.label] ? LABEL[o.label].toLowerCase() + " " : ""}(${o.title.replace("Your bike + ", "bike + ")})`;
+}
+
 function compareLines(option, options) {
   const lines = [];
-  for (const other of options) {
-    if (other.type === option.type) continue;
+  const row = (icon, html) => lines.push(`<p class="compare"><span class="ico ${icon === "bike" ? "red" : "green"}">${IC[icon === "bike" ? "bike" : "clock"]}</span><span>${html}</span></p>`);
+
+  // Time against cycling and public transport (the honest baselines)
+  for (const other of options.filter((o) => o.type !== "bike_tram" && idOf(o) !== idOf(option))) {
     const diff = other.minutes - option.minutes;
-    const name = other.type === "cycle" ? "cycling" : other.type === "transit" ? "transit" : other.title.toLowerCase();
-    const timeText = diff > 0 ? `<b>${diff} min faster</b> than ${name}`
-      : diff < 0 ? `<b>${-diff} min slower</b> than ${name}` : `<b>Same time</b> as ${name}`;
-    lines.push(`<p class="compare"><span class="ico green">${IC.clock}</span><span>${timeText} (${other.minutes} min)</span></p>`);
+    row("clock", diff > 0 ? `<b>${diff} min faster</b> than ${nameOf(other)} (${other.minutes} min)`
+      : diff < 0 ? `<b>${-diff} min slower</b> than ${nameOf(other)} (${other.minutes} min)`
+      : `<b>Same time</b> as ${nameOf(other)}`);
   }
+  // Cycling effort against cycling all the way
   const cycle = options.find((o) => o.type === "cycle");
   if (cycle && option.type !== "cycle") {
     const less = cycle.cycling_minutes - option.cycling_minutes;
-    if (less > 0) lines.push(`<p class="compare"><span class="ico red">${IC.bike}</span><span><b>${less} min less pedalling</b><br>than cycling (${cycle.cycling_minutes} min)</span></p>`);
+    if (option.type === "bike_tram") {
+      row("bike", `<b>${option.cycling_minutes} min cycling</b> (${(option.cycling_metres / 1000).toFixed(1)} km) instead of ${cycle.cycling_minutes} min`);
+    } else if (less > 0) {
+      row("bike", `<b>No cycling</b> instead of ${cycle.cycling_minutes} min`);
+    }
+  }
+  // Trade-off against the fastest combined trip
+  const fastest = options.find((o) => o.label === "fastest");
+  if (option.type === "bike_tram" && fastest && idOf(fastest) !== idOf(option)) {
+    const later = option.minutes - fastest.minutes;
+    const parts = [later > 0 ? `${later} min later` : later < 0 ? `${-later} min earlier` : "same arrival"];
+    const cyc = option.cycling_minutes - fastest.cycling_minutes;
+    parts.push(cyc > 0 ? `${cyc} min more cycling` : `${-cyc} min less cycling`);
+    if (option.transfers < fastest.transfers) parts.push("no change");
+    if (option.wait_minutes < fastest.wait_minutes) parts.push(`${fastest.wait_minutes - option.wait_minutes} min less waiting`);
+    row("clock", `Compared with the fastest: <b>${parts.join(", ")}</b>`);
+  }
+  if (option.type !== "cycle") {
+    row("clock", `${option.transfers ? `<b>${option.transfers} change</b>` : "<b>No change</b>"} · waiting ${option.wait_minutes} min in total`);
   }
   return lines.join("");
 }
@@ -203,13 +236,15 @@ function legRow(leg) {
   if (leg.mode === "bike") { title = `Cycle to ${leg.to}`; sub = leg.metres ? `${(leg.metres / 1000).toFixed(1)} km` : ""; }
   else if (leg.mode === "walk") { title = `Walk to ${leg.to}`; }
   else if (leg.mode === "push") { title = `Push your bike to ${leg.to}`; }
-  else if (leg.mode === "wait") { title = `Wait for ${leg.line}`; sub = `at ${leg.from}`; }
+  else if (leg.mode === "wait") { title = `Wait for ${leg.line}`; sub = `at ${leg.from} · leaves ${clock(leg.arrival)}`; }
+  else if (leg.mode === "change") { title = `Change to ${leg.line}`; sub = `at ${leg.from}${leg.from_line ? ` (from ${leg.from_line})` : ""} · leaves ${clock(leg.arrival)}`; }
   else {
     title = leg.bike_on_board ? `Ride ${leg.line} with your bike` : `Take ${leg.line}`;
     sub = `${clock(leg.departure)} → get off at ${leg.to}`;
     if (leg.delay_min) sub += ` · <span class="delay">+${leg.delay_min} min late</span>`;
   }
-  return `<li><span class="li-icon ${leg.mode}">${LEG_ICON[leg.mode] || ""}</span>
+  const icon = leg.mode === "change" ? "wait" : leg.mode;
+  return `<li class="${leg.mode}"><span class="li-icon ${icon}">${LEG_ICON[icon] || ""}</span>
     <span class="li-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>
     <span class="li-min">${leg.minutes} min</span></li>`;
 }

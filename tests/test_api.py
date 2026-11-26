@@ -15,7 +15,27 @@ def test_search_parses_addresses_and_stops(monkeypatch):
     client = TestClient(main.app)
     found = client.get("/api/search", params={"q": "graefe"}).json()
     assert found[0]["kind"] == "address" and found[0]["lat"] == 52.494064
-    assert found[1] == {"name": "S Warschauer Str.", "lat": 52.5058, "lon": 13.4497, "kind": "stop"}
+    assert len(found) == 1          # Warschauer Str. has nothing to do with "graefe"
+
+
+def test_nonsense_search_gives_no_suggestions(monkeypatch):
+    async def fake(q):   # VBB's fuzzy search returns something for almost anything
+        return [{"type": "stop", "id": "1", "name": "S Grünau (Berlin)",
+                 "location": {"latitude": 52.41, "longitude": 13.57}},
+                {"type": "location", "id": "2", "address": "Gräfendorf-Dorfstraße 7, Niederer Fläming",
+                 "latitude": 51.91, "longitude": 13.18}]
+    monkeypatch.setattr(sources, "search_places", fake)
+    found = TestClient(main.app).get("/api/search", params={"q": "xqzvbn"}).json()
+    assert found == []
+
+
+def test_stops_still_found(monkeypatch):
+    async def fake(q):
+        return [{"type": "stop", "id": "900120004", "name": "S Warschauer Str. (Berlin)",
+                 "location": {"type": "location", "latitude": 52.5058, "longitude": 13.4497}}]
+    monkeypatch.setattr(sources, "search_places", fake)
+    found = TestClient(main.app).get("/api/search", params={"q": "warschauer"}).json()
+    assert found == [{"name": "S Warschauer Str.", "lat": 52.5058, "lon": 13.4497, "kind": "stop"}]
 
 
 def test_health_and_demo():

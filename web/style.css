@@ -178,3 +178,12 @@ svg { width: 100%; height: 100%; display: block; }
 .tag-line.suburban { background: #008d4f; }
 .li-icon.subway { color: #115d91; }
 .li-icon.suburban { color: #008d4f; }
+
+/* Alternatives row: scrolls sideways when there are more than three */
+.options { display: flex; overflow-x: auto; gap: 8px; padding: 10px 2px 4px; scroll-snap-type: x mandatory; }
+.opt { flex: 0 0 31%; scroll-snap-align: start; padding-top: 14px; }
+.opt small { line-height: 1.25; }
+.best.plain { background: #eef0f3; color: var(--black); }
+.chip.label { background: var(--black); color: #fff; border-color: var(--black); }
+.legs li.change { background: #fafafa; }
+.legs li.change .li-min, .legs li.wait .li-min { color: var(--grey); }

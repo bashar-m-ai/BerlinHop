@@ -26,24 +26,41 @@ client = httpx.AsyncClient(headers=HEADERS, timeout=20)
 _bike_lock = asyncio.Semaphore(1)
 _bike_cache: dict[str, dict] = {}
 
+# VBB allows 100 requests per minute in total, so we never send more than 4 at the same time
+_vbb_lock = asyncio.Semaphore(4)
+_counts = {"vbb": 0, "brouter": 0}
 
-async def search_places(query: str) -> list[dict]:
-    response = await client.get(f"{VBB}/locations", params={
-        "query": query, "results": 8, "addresses": "true", "poi": "true",
-        "stops": "true", "fuzzy": "true", "linesOfStops": "false",
-    })
+
+def reset_counts():
+    _counts.update(vbb=0, brouter=0)
+
+
+def counts():
+    return dict(_counts)
+
+
+async def _vbb_get(path, params):
+    async with _vbb_lock:
+        _counts["vbb"] += 1
+        response = await client.get(f"{VBB}{path}", params=params)
     response.raise_for_status()
     return response.json()
 
 
+async def search_places(query: str) -> list[dict]:
+    return await _vbb_get("/locations", {
+        "query": query, "results": 12, "addresses": "true", "poi": "true",
+        "stops": "true", "fuzzy": "true", "linesOfStops": "false",
+    })
+
+
 async def bike_stations_near(lat: float, lon: float, metres: int) -> list[dict]:
     """Tram, U-Bahn and S-Bahn stops within `metres` of a point, nearest first."""
-    response = await client.get(f"{VBB}/locations/nearby", params={
-        "latitude": lat, "longitude": lon, "distance": metres, "results": 40,
+    found = await _vbb_get("/locations/nearby", {
+        "latitude": lat, "longitude": lon, "distance": metres, "results": 60,
         "stops": "true", "poi": "false", "linesOfStops": "false",
     })
-    response.raise_for_status()
-    return [s for s in response.json()
+    return [s for s in found
             if any((s.get("products") or {}).get(p) for p in BIKE_TRANSPORT)]
 
 
@@ -62,9 +79,7 @@ async def journeys(origin: dict, destination: dict, departure: datetime,
         params.update(BIKE_TRANSPORT_ONLY)
     if max_transfers is not None:
         params["transfers"] = max_transfers
-    response = await client.get(f"{VBB}/journeys", params=params)
-    response.raise_for_status()
-    return response.json().get("journeys", [])
+    return (await _vbb_get("/journeys", params)).get("journeys", [])
 
 
 async def bike_route(start: tuple[float, float], end: tuple[float, float]) -> dict:
@@ -77,6 +92,7 @@ async def bike_route(start: tuple[float, float], end: tuple[float, float]) -> di
     for attempt in range(3):
         async with _bike_lock:
             try:
+                _counts["brouter"] += 1
                 response = await client.get(BROUTER, params={
                     "lonlats": lonlats, "profile": "trekking", "alternativeidx": 0, "format": "geojson",
                 })
