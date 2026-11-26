@@ -224,3 +224,56 @@ svg { width: 100%; height: 100%; display: block; }
 .tag-bike { border: 0; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.18); border-radius: 999px; }
 .tag-bike::before { content: "🚲 "; }
 @media (prefers-reduced-motion: reduce) { .btn.busy { animation: none; } .opt, .btn, .steps-btn { transition: none; } }
+
+/* =================== Result: big shortcut cards =================== */
+.r-top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.r-trip { min-width: 0; }
+.r-trip small { display: block; font-size: 12px; font-weight: 700; color: var(--red); text-transform: uppercase; letter-spacing: .05em; }
+.r-trip b { display: block; font-size: 16px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.shortcuts { display: flex; flex-direction: column; gap: 10px; }
+.card { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: left; padding: 14px 14px 12px;
+  border: 0; border-radius: 20px; background: #fff; box-shadow: var(--shadow); transition: transform .12s, box-shadow .15s; }
+.card:active { transform: scale(0.985); }
+.card.selected { box-shadow: 0 0 0 2.5px var(--red), 0 12px 28px rgba(205, 9, 13, 0.16); background: linear-gradient(180deg, #fff, #fff7f7); }
+.card.cycle.selected, .card.transit.selected { box-shadow: 0 0 0 2.5px var(--text), var(--shadow); background: #fff; }
+.c-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.c-label { font-size: 12.5px; font-weight: 750; padding: 4px 10px; border-radius: 999px; background: #f1f1f4; color: var(--text); }
+.c-label.fastest { background: #e8f6ea; color: #1b7a35; }
+.c-label.less_cycling { background: #e8eefa; color: var(--blue); }
+.c-label.more_active { background: #fff0e0; color: #b45309; }
+.c-rec { font-size: 11.5px; font-weight: 750; color: var(--red); }
+.c-main { display: flex; align-items: center; gap: 10px; }
+.c-ico { display: inline-flex; align-items: center; justify-content: center; height: 40px; min-width: 40px; padding: 0 9px; border-radius: 13px;
+  background: var(--red); color: #fff; box-shadow: 0 4px 10px rgba(205,9,13,.25); flex-shrink: 0; }
+.c-ico > svg { width: 22px; height: 22px; }
+.c-ico.cycle { background: var(--text); box-shadow: none; } .c-ico.transit { background: #4a5563; box-shadow: none; }
+.c-ico .pair svg { width: 20px; height: 20px; }
+.c-title { flex: 1; min-width: 0; font-size: 20px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.15; }
+.c-min { font-size: 34px; font-weight: 800; color: var(--red); letter-spacing: -0.03em; white-space: nowrap; }
+.c-min small { font-size: 15px; font-weight: 650; letter-spacing: 0; }
+.card.cycle .c-min, .card.transit .c-min { color: var(--text); }
+.c-reason { font-size: 15px; font-weight: 600; color: var(--text); }
+.c-facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.c-facts > span { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; background: #f3f3f6; font-size: 12.5px; font-weight: 600; color: #3a3a3a; }
+.c-facts svg { width: 14px; height: 14px; }
+.c-arrive { background: transparent !important; color: var(--muted) !important; padding-left: 2px !important; }
+.c-status { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.c-status .live { color: var(--green); }
+
+.baseline { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.b-title { font-size: 12.5px; font-weight: 650; color: var(--muted); margin-right: 2px; }
+.pill { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px 12px 6px 6px; border: 0; border-radius: 999px; background: #f3f3f6; font-size: 14px; }
+.pill b { font-weight: 750; }
+.pill[aria-pressed="true"] { background: var(--text); color: #fff; }
+.pill-ico { width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: #fff; color: var(--text); }
+.pill[aria-pressed="true"] .pill-ico { color: var(--text); }
+
+#details { margin-top: 4px; }
+.r-more { margin: 12px 0 4px; padding: 10px 12px; border-radius: 14px; background: #fafafb; }
+
+.card { gap: 6px; padding: 12px 14px; }
+.c-time { display: flex; flex-direction: column; align-items: flex-end; line-height: 1; }
+.c-arr { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+.c-reason { font-size: 14px; }
+.c-status { align-self: center; margin-left: 2px; }

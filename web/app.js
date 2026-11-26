@@ -140,9 +140,9 @@ function idOf(o) { return o.id || o.type; }
 function labelOf(o, options) {
   if (o.label === "fastest") {
     const quickest = Math.min(...options.map((x) => x.minutes));
-    return o.minutes <= quickest ? "Fastest" : "Fastest bike + transit";
+    return o.minutes <= quickest ? "Fastest" : "Fastest shortcut";
   }
-  return { less_cycling: "Less cycling", more_active: "More active", bike_only: "Bike only", transit_only: "Transit only" }[o.label] || "";
+  return { less_cycling: "Easier · less cycling", more_active: "More active", bike_only: "Cycle only", transit_only: "Public transport" }[o.label] || "";
 }
 
 function showPlan(plan) {
@@ -152,14 +152,19 @@ function showPlan(plan) {
   $("mode-label").textContent = plan.demo ? "Demo route" : "";
   if (plan.seconds) console.info(`Berlin Hop: calculated in ${plan.seconds} s`, plan.requests || "", "version", document.body.dataset.version);
 
+  const from = state.from || plan.from, to = state.to || plan.to;
+  $("r-trip").textContent = `${placeName(from.name)} → ${placeName(to.name)}`;
+
   const problems = plan.problems || {};
   const combined = problems.combined || problems.bike_tram;
   const failedOthers = ["cycle", "transit"].some((k) => problems[k] && problems[k].kind === "failed");
   let missing = "";
-  if (combined && combined.kind === "none") missing = "No bike + transit option found for this trip.";
+  if (combined && combined.kind === "none") missing = "No bike + transit shortcut found for this trip.";
   else if ((combined && combined.kind === "failed") || failedOthers) missing = "Some routes couldn’t be loaded.";
   $("r-missing").textContent = missing;
   $("r-missing").classList.toggle("hidden", !missing);
+  const hasShortcuts = plan.options.some((o) => o.type === "bike_tram");
+  $("r-kicker").textContent = hasShortcuts ? "Smart shortcuts" : "Your options";
 
   $("r-note").textContent = plan.demo
     ? "Demo trip with example times. Not real routing."
@@ -176,38 +181,53 @@ function selectOption(id) {
   state.selected = idOf(option);
   const cycle = options.find((o) => o.type === "cycle");
   const transit = options.find((o) => o.type === "transit");
+  const shortcuts = options.filter((o) => o.type === "bike_tram");
+  const big = shortcuts.length ? shortcuts : options;        // no shortcut: show the normal options big
+  const small = shortcuts.length ? options.filter((o) => o.type !== "bike_tram") : [];
 
-  $("r-title").textContent = option.type === "transit" ? "Public transport" : option.title;
-  $("r-icon").innerHTML = MODE_ICON[option.type];
-  $("r-icon").className = `r-icon ${option.type}`;
-  $("r-total").textContent = `${option.minutes} min`;
-  $("r-arrive").textContent = option.arrival ? `Arrive ${clock(option.arrival)}` : "";
-  $("r-cycling").textContent = option.cycling_minutes
-    ? `${option.cycling_minutes} min cycling · ${(option.cycling_metres / 1000).toFixed(1)} km` : "No cycling";
-  $("r-reason").textContent = reasonFor(option, cycle, transit);
-
-  const status = [];
-  if (plan.demo) status.push("Demo");
-  else if (option.type !== "cycle") status.push(option.live ? `<span class="live">Live</span>` : "Timetable");
-  if (option.experimental && !plan.demo) status.push(`<span class="exp">Experimental</span>`);
-  $("r-status").innerHTML = status.join(" · ");
-  $("r-status").classList.toggle("hidden", !status.length);
-
-  $("options").innerHTML = options.map((o) => `
-    <button class="opt" type="button" data-id="${idOf(o)}" aria-pressed="${idOf(o) === state.selected}">
-      ${idOf(o) === plan.recommended ? `<span class="o-rec">Recommended</span>` : ""}
-      <span class="o-ico ${o.type}">${MODE_ICON[o.type]}</span>
-      <span class="o-label">${labelOf(o, options)}</span>
-      <span class="o-min">${o.minutes} min</span>
-      <span class="o-sub">${o.cycling_minutes ? `${o.cycling_minutes} min cycling` : "No cycling"}</span>
-    </button>`).join("");
-  document.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => selectOption(b.dataset.id)));
+  $("shortcuts").innerHTML = big.map((o) => bigCard(o, options, cycle, transit)).join("");
+  $("baseline").innerHTML = small.length ? `<span class="b-title">Compare</span>` + small.map((o) => `
+    <button class="pill" type="button" data-id="${idOf(o)}" aria-pressed="${idOf(o) === state.selected}">
+      <span class="pill-ico ${o.type}">${MODE_ICON[o.type]}</span>
+      <span>${o.type === "cycle" ? "Cycle only" : "Transit"}</span><b>${o.minutes} min</b>
+    </button>`).join("") : "";
+  document.querySelectorAll(".card, .pill").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.id !== state.selected) { selectOption(b.dataset.id); }
+  }));
 
   $("r-more").innerHTML = moreLines(option, options);
   $("r-ticket").classList.toggle("hidden", option.type !== "bike_tram");
   $("r-legs").innerHTML = option.legs.map(legRow).join("");
-
   drawRoute(option);
+}
+
+function bigCard(o, options, cycle, transit) {
+  const selected = idOf(o) === state.selected;
+  const rec = idOf(o) === state.plan.recommended;
+  const status = [];
+  if (state.plan.demo) status.push("Demo");
+  else if (o.type !== "cycle") status.push(o.live ? `<span class="live">Live</span>` : "Timetable");
+  if (o.experimental && !state.plan.demo) status.push("Experimental");
+  const title = o.type === "bike_tram" ? o.title.replace("Your bike", "Bike") : o.type === "transit" ? "Public transport" : o.title;
+  const changes = o.type === "cycle" ? "" : o.transfers === 0 ? "No changes" : o.transfers === 1 ? "1 change" : `${o.transfers} changes`;
+  return `
+    <button class="card ${o.type} ${selected ? "selected" : ""}" type="button" data-id="${idOf(o)}" aria-pressed="${selected}">
+      <span class="c-top">
+        <span class="c-label ${o.label}">${labelOf(o, options)}</span>
+        ${rec ? `<span class="c-rec">★ Recommended</span>` : ""}
+      </span>
+      <span class="c-main">
+        <span class="c-ico ${o.type}">${MODE_ICON[o.type]}</span>
+        <span class="c-title">${esc(title)}</span>
+        <span class="c-time"><span class="c-min">${o.minutes}<small> min</small></span><span class="c-arr">Arrive ${clock(o.arrival)}</span></span>
+      </span>
+      <span class="c-reason">${reasonFor(o, cycle, transit)}</span>
+      <span class="c-facts">
+        <span>${IC.bike}${o.cycling_minutes ? `${o.cycling_minutes} min · ${(o.cycling_metres / 1000).toFixed(1)} km` : "No cycling"}</span>
+        ${changes ? `<span>${IC.change}${changes}</span>` : ""}
+        ${status.length ? `<span class="c-status">${status.join(" · ")}</span>` : ""}
+      </span>
+    </button>`;
 }
 
 // One reason, next to the total: the honest trade-off against cycling all the way (or transit)
@@ -273,13 +293,13 @@ function legRow(leg) {
 
 // ---------- Steps toggle ----------
 $("toggle").addEventListener("click", () => {
-  const open = $("r-legs").classList.toggle("hidden") === false;
+  const open = $("details").classList.toggle("hidden") === false;
   $("toggle").textContent = open ? "Hide steps" : "Show steps";
   $("toggle").setAttribute("aria-expanded", String(open));
-  if (open) $("r-legs").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (open) $("details").scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
 function closeSteps() {
-  $("r-legs").classList.add("hidden");
+  $("details").classList.add("hidden");
   $("toggle").textContent = "Show steps";
   $("toggle").setAttribute("aria-expanded", "false");
 }

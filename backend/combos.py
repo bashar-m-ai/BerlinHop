@@ -34,12 +34,12 @@ EXPECTED_WAIT_MIN = 4        # estimate only
 BIKE_PRODUCTS = {"tram", "subway", "suburban"}
 FAST_PRODUCTS = {"subway", "suburban"}
 
-# Alternative rules (Phase 5)
-LESS_CYCLING_MIN_SAVING = 3  # at least 3 min less cycling than the fastest combined trip ...
-LESS_CYCLING_MAX_LATER = 10  # ... and at most 10 min later
-ACTIVE_MIN_EXTRA = 5         # "more active": at least 5 min more cycling ...
-ACTIVE_MAX_LATER = 5         # ... at most 5 min later than the fastest ...
-ACTIVE_WAIT_SAVING = 3       # ... and it avoids a change, or waits at least 3 min less, or is not later at all
+# Alternative rules (Phase 5): aim for TWO different smart shortcuts, one with more cycling and one with
+# less, whenever the real data has them. Never invent one to fill the slot.
+LESS_CYCLING_MIN_SAVING = 2  # "less cycling": at least 2 min less cycling than the fastest ...
+LESS_CYCLING_MAX_LATER = 15  # ... and at most 15 min later
+ACTIVE_MIN_EXTRA = 3         # "more active": at least 3 min more cycling than the fastest ...
+ACTIVE_MAX_LATER = 10        # ... and at most 10 min later
 
 
 class NoOption(Exception):
@@ -239,20 +239,20 @@ def _choose(built):
     fastest["label"] = "fastest"
     chosen = [fastest]
 
-    less = [o for o in options if o is not fastest
+    def distinct(o):
+        return all(o["title"] != c["title"] or o["board"]["id"] != c["board"]["id"] for c in chosen)
+
+    less = [o for o in options if o is not fastest and distinct(o)
             and o["cycling_minutes"] <= fastest["cycling_minutes"] - LESS_CYCLING_MIN_SAVING
             and o["minutes"] <= fastest["minutes"] + LESS_CYCLING_MAX_LATER]
     if less:
-        pick = min(less, key=lambda o: (o["cycling_minutes"], o["minutes"]))
+        pick = min(less, key=lambda o: (o["minutes"], o["cycling_minutes"]))
         pick["label"] = "less_cycling"
         chosen.append(pick)
 
-    active = [o for o in options if o not in chosen
+    active = [o for o in options if o not in chosen and distinct(o)
               and o["cycling_minutes"] >= fastest["cycling_minutes"] + ACTIVE_MIN_EXTRA
-              and o["minutes"] <= fastest["minutes"] + ACTIVE_MAX_LATER
-              and (o["transfers"] < fastest["transfers"]
-                   or o["wait_minutes"] <= fastest["wait_minutes"] - ACTIVE_WAIT_SAVING
-                   or o["minutes"] <= fastest["minutes"])]
+              and o["minutes"] <= fastest["minutes"] + ACTIVE_MAX_LATER]
     if active:
         pick = min(active, key=lambda o: (o["minutes"], -o["cycling_minutes"]))
         pick["label"] = "more_active"
@@ -262,10 +262,12 @@ def _choose(built):
         o = p["option"]
         if o in chosen:
             p["status"] = f"selected: {o['label'].replace('_', ' ')}"
-        elif o["minutes"] >= fastest["minutes"] and o["cycling_minutes"] >= fastest["cycling_minutes"]:
-            p["status"] = f"rejected: slower and no less cycling than the fastest ({o['minutes']} vs {fastest['minutes']} min)"
+        elif o["minutes"] > fastest["minutes"] + max(LESS_CYCLING_MAX_LATER, ACTIVE_MAX_LATER):
+            p["status"] = f"rejected: {o['minutes'] - fastest['minutes']} min slower than the fastest"
+        elif abs(o["cycling_minutes"] - fastest["cycling_minutes"]) < min(LESS_CYCLING_MIN_SAVING, ACTIVE_MIN_EXTRA):
+            p["status"] = "rejected: about the same cycling as the fastest, but not faster"
         else:
-            p["status"] = "rejected: trade-off too small to be a separate alternative"
+            p["status"] = "rejected: a quicker option with a similar trade-off was already chosen"
     return chosen
 
 

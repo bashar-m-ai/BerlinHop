@@ -169,3 +169,15 @@ def test_bus_never_carries_the_bike(monkeypatch):
 def test_no_invented_alternatives(monkeypatch):
     FakeBerlin([NEAR_TRAM, END_TRAM], {("t1", "t9"): [("M5", "tram", 20)]}).install(monkeypatch)
     assert list(combos(plan(START, END))) == ["fastest"]
+
+
+def test_two_different_shortcuts_one_more_one_less_cycling(monkeypatch):
+    FakeBerlin([NEAR_TRAM, FAR_S, END_TRAM, END_S], {
+        ("t1", "t9"): [("M5", "tram", 20)],       # little cycling
+        ("s1", "s9"): [("S7", "suburban", 10)],   # more cycling, a bit quicker or slower
+    }).install(monkeypatch)
+    found = combos(plan(START, END))
+    assert len(found) == 2
+    a, b = found.values()
+    assert a["title"] != b["title"]
+    assert a["cycling_minutes"] != b["cycling_minutes"]
