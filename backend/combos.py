@@ -114,7 +114,11 @@ async def search(origin, destination, departure, helpers):
                                       bike=True, results=2, max_transfers=MAX_TRANSFERS)
 
     traced_task = asyncio.create_task(_line_trace_pairs(start_pool, origin, destination, departure, stop, reach_min))
-    found = await asyncio.gather(*[from_start(s) for s in starts], *[to_end(e) for e in ends],
+    async def tram_way():   # ask VBB once more, trams only: the easiest way to take a bike
+        return await sources.journeys(origin, destination, departure, bike_transport_only=True, bike=True,
+                                      results=3, max_transfers=MAX_TRANSFERS, tram_only=True)
+
+    found = await asyncio.gather(*[from_start(s) for s in starts], *[to_end(e) for e in ends], tram_way(),
                                  return_exceptions=True)
     failures = [f for f in found if isinstance(f, Exception)]
     try:
@@ -266,8 +270,10 @@ async def _line_trace_pairs(start_pool, origin, destination, departure, stop, re
     that is best for cycling to the destination. Finds trips like 'M13 to Warschauer Str., then bike',
     even when that exit is too far from the destination to show up in a nearby-stops search."""
     reach = budget_radius_m(reach_min)
-    near = sorted((s for s in start_pool if _metres(origin, s) <= budget_radius_m(NORMAL_BUDGET_MIN)),
-                  key=lambda s: _metres(origin, s))[:TRACE_START_STATIONS]
+    close = sorted((s for s in start_pool if _metres(origin, s) <= budget_radius_m(NORMAL_BUDGET_MIN)),
+                   key=lambda s: _metres(origin, s))
+    near = close[:TRACE_START_STATIONS]
+    near += [s for s in close if s["products"].get("tram") and s not in near][:2]   # + the nearest tram stops
     direct_bike = _est_bike_min(origin, destination)
     routes = await asyncio.gather(*[sources.line_routes(s["id"], departure) for s in near], return_exceptions=True)
     found = []

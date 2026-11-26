@@ -65,7 +65,7 @@ class FakeBerlin:
         return legs
 
     async def journeys(self, origin, destination, departure, bike_transport_only=False, bike=False,
-                       results=3, max_transfers=None, stopovers=False):
+                       results=3, max_transfers=None, stopovers=False, tram_only=False):
         if self.fail:
             raise RuntimeError("VBB did not answer")
         if not bike_transport_only:
