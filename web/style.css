@@ -347,3 +347,9 @@ svg { width: 100%; height: 100%; display: block; }
 .t-buy { flex-shrink: 0; padding: 9px 12px; border-radius: 12px; background: var(--text); color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; text-align: center; }
 
 .c-label.relaxed { background: #f3ecfb; color: #6b3fa0; }
+
+/* Smooth search: the list keeps one size while open, and fades instead of jumping */
+.suggest:not(.hidden) { height: 232px; max-height: 232px; }
+.suggest { transition: opacity .15s ease; }
+.suggest.loading { opacity: .55; }
+.c-label.extra { background: #f1f1f4; color: #444; }

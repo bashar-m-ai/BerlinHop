@@ -26,7 +26,7 @@ const DE = [
   [/^Comparing with cycling and public transport$/, "Vergleiche mit Rad und ÖPNV"],
   [/^Smart shortcuts$/, "Smarte Abkürzungen"], [/^Your options$/, "Deine Optionen"],
   [/^Fastest shortcut$/, "Schnellste Abkürzung"], [/^Fastest$/, "Am schnellsten"],
-  [/^Easier · less cycling$/, "Entspannter · weniger Rad"], [/^More active$/, "Aktiver"], [/^Most relaxed · one long ride$/, "Am entspanntesten · eine lange Fahrt"],
+  [/^Easier · less cycling$/, "Entspannter · weniger Rad"], [/^More active$/, "Aktiver"], [/^Least cycling$/, "Am wenigsten Rad"], [/^No changes · longer ride$/, "Kein Umstieg · längere Fahrt"], [/^Fewer changes$/, "Weniger Umstiege"], [/^More cycling$/, "Mehr Rad"], [/^Another way$/, "Andere Möglichkeit"], [/^Most relaxed · one long ride$/, "Am entspanntesten · eine lange Fahrt"],
   [/^Cycle only$/, "Nur Rad"], [/^Transit$/, "ÖPNV"], [/^Public transport$/, "ÖPNV"], [/^Public transport · (.+)$/, "ÖPNV · $1"],
   [/^★ Recommended$/, "★ Empfohlen"], [/^Cycle all the way$/, "Komplett mit dem Rad"],
   [/^(Your bike|Bike) \+ (.+)$/, "Rad + $2"], [/^Arrive (.+)$/, "Ankunft $1"],

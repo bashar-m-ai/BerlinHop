@@ -42,7 +42,7 @@ async def plan_trip(origin: dict, destination: dict, departure: datetime, debug:
     if not options:
         raise RuntimeError("No journey could be calculated")
 
-    answer, recommended_id = recommend(cycle, transit, alternatives)
+    answer, recommended_id = recommend(cycle, transit, [o for o in alternatives if o.get("label") != "extra"])
     result = {
         "demo": False, "departure": departure.isoformat(),
         "from": origin, "to": destination,

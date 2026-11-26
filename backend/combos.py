@@ -46,6 +46,8 @@ LESS_CYCLING_MIN_SAVING = 2  # "less cycling": at least 2 min less cycling than 
 LESS_CYCLING_MAX_LATER = 15  # ... and at most 15 min later
 ACTIVE_MIN_EXTRA = 3         # "more active": at least 3 min more cycling than the fastest ...
 ACTIVE_MAX_LATER = 10
+SHOW_ALL_OPTIONS = True    # testing: show every real option, not just the best 2-3
+SHOW_ALL_MAX_LATER = 25    # ...but nothing more than 25 min slower than the fastest
 RELAXED_MAX_LATER = 16      # "most relaxed": one long seated ride, may arrive up to 16 min after the fastest
 RELAXED_MIN_EXTRA_RIDE = 5  # ...and sits on board at least 5 min longer than the fastest        # ... and at most 10 min later
 
@@ -237,7 +239,7 @@ def _same_line_pairs(start_pool, end_pool, origin, destination):
             continue
         found.append({"board": board, "exit": exit_, "lines": [line[0]], "transfers": 0,
                       "ride_min": round(ride_min), "ok": True, "why": "", "source": "same line",
-                      "prefer_line": line[0], "est_cycle_min": round(cycle_min),
+                      "prefer_line": line[0], "product": line[1], "est_cycle_min": round(cycle_min),
                       "est_total_min": round(cycle_min + EXPECTED_WAIT_MIN + ride_min), "status": "estimated"})
     found.sort(key=lambda c: c["est_total_min"])
     return found[:MAX_SAME_LINE]
@@ -281,6 +283,10 @@ def _shortlist(usable, limit):
         add(p)
     for p in [p for p in by_total if p.get("source") == "same line"][:2]:   # direct same-line rides
         add(p)
+    trams = [p for p in by_total if p.get("source") == "same line" and p.get("product") == "tram"
+             and p["est_total_min"] <= best + RELAXED_MAX_LATER + 3]
+    if trams:                                      # always try the best one-tram ride (calm, step-free boarding)
+        add(trams[0])
     relaxed = [p for p in usable if p["transfers"] == 0 and p["est_total_min"] <= best + RELAXED_MAX_LATER + 3]
     if relaxed:                                    # the one long, calm ride (e.g. M13 most of the way)
         add(max(relaxed, key=lambda p: (p.get("ride_min", 0) - p["est_cycle_min"], -p["est_total_min"])))
@@ -344,6 +350,28 @@ def _choose(built):
             p["status"] = "rejected: about the same cycling as the fastest, but not faster"
         else:
             p["status"] = "rejected: a quicker option with a similar trade-off was already chosen"
+
+    # Testing mode: show every other real option too, each with its one simple advantage.
+    if SHOW_ALL_OPTIONS:
+        rest = sorted((o for o in options if o not in chosen and distinct(o)
+                       and o["minutes"] <= fastest["minutes"] + SHOW_ALL_MAX_LATER), key=lambda o: o["minutes"])
+        least_cycling = min(o["cycling_minutes"] for o in options)
+        for o in rest:
+            if not distinct(o):
+                continue
+            if o["cycling_minutes"] == least_cycling:
+                o["advantage"] = "Least cycling"
+            elif o["transfers"] == 0 and on_board(o) >= on_board(fastest) + 3:
+                o["advantage"] = "No changes · longer ride"
+            elif o["transfers"] < fastest["transfers"]:
+                o["advantage"] = "Fewer changes"
+            elif o["cycling_minutes"] > fastest["cycling_minutes"]:
+                o["advantage"] = "More cycling"
+            else:
+                o["advantage"] = "Another way"
+            o["label"] = "extra"
+            chosen.append(o)
+            next(p for p in built if p["option"] is o)["status"] = "shown: extra option (testing mode)"
     return chosen
 
 

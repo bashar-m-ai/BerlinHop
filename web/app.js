@@ -59,19 +59,28 @@ for (const which of ["from", "to"]) {
     state[which] = null;
     updateButton();
     clearTimeout(searchTimer);
-    if (input.value.trim().length < 2) { $("suggest").classList.add("hidden"); return; }
-    searchTimer = setTimeout(() => runSearch(which), 300);
+    if (input.value.trim().length < 2) { searchSeq++; $("suggest").classList.add("hidden"); return; }
+    searchTimer = setTimeout(() => runSearch(which), 250);
   });
 }
 
+// Smooth search: remember answers, ignore late (out-of-order) answers, keep the old list while typing.
+const searchCache = new Map();
+let searchSeq = 0;
 async function runSearch(which) {
   const q = $(which).value.trim();
+  const key = q.toLowerCase();
+  if (searchCache.has(key)) { showSuggestions(which, searchCache.get(key)); return; }
+  const mine = ++searchSeq;
+  $("suggest").classList.add("loading");
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
     if (!res.ok) throw new Error();
-    showSuggestions(which, await res.json());
+    const places = await res.json();
+    searchCache.set(key, places);
+    if (mine === searchSeq) showSuggestions(which, places);
   } catch {
-    showSuggestions(which, null);
+    if (mine === searchSeq) showSuggestions(which, null);
   }
 }
 
@@ -88,7 +97,7 @@ function showSuggestions(which, places) {
     list.querySelectorAll("li[data-i]").forEach((li) =>
       li.addEventListener("click", () => choose(which, places[li.dataset.i])));
   }
-  list.classList.remove("hidden");
+  list.classList.remove("hidden", "loading");
 }
 
 function choose(which, place) {
@@ -232,7 +241,7 @@ function labelOf(o, options) {
     const quickest = Math.min(...options.map((x) => x.minutes));
     return o.minutes <= quickest ? "Fastest" : "Fastest shortcut";
   }
-  return { less_cycling: "Easier · less cycling", more_active: "More active", relaxed: "Most relaxed · one long ride", bike_only: "Cycle only", transit_only: "Public transport" }[o.label] || "";
+  return { less_cycling: "Easier · less cycling", more_active: "More active", relaxed: "Most relaxed · one long ride", extra: o.advantage || "Another way", bike_only: "Cycle only", transit_only: "Public transport" }[o.label] || "";
 }
 
 function showPlan(plan) {
