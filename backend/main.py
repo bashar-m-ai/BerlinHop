@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 from datetime import datetime
@@ -15,6 +16,7 @@ from .planner import plan_trip
 
 WEB_FOLDER = Path(__file__).parent.parent / "web"
 BERLIN = ZoneInfo("Europe/Berlin")
+logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="Berlin Hop")
 _cache: dict[str, tuple[float, object]] = {}
@@ -65,7 +67,8 @@ async def plan(
     destination = {"lat": to_lat, "lon": to_lon, "name": to_name}
     try:
         result = await plan_trip(origin, destination, departure)
-    except Exception:
+    except Exception as error:
+        logging.getLogger("berlinhop").warning("plan failed: %r", error)
         return JSONResponse({"error": "No route could be calculated right now"}, status_code=502)
     _cache[key] = (time.time(), result)
     return result

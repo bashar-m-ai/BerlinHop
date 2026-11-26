@@ -39,6 +39,8 @@ async def fake_journeys(origin, destination, departure, tram_only=False, bike=Fa
     if tram_only and "id" not in origin:  # discovery
         return [{"legs": [walk(addr_o, BOARD, t(17, 45), t(17, 52)), tram_leg(t(17, 53), t(18, 8)),
                           walk(ALIGHT, {"type": "location", "address": "Graefestr", "latitude": 52.49, "longitude": 13.41}, t(18, 8), t(18, 40))]}]
+    if tram_only and "id" not in destination:  # from a boarding stop towards the destination
+        return [{"legs": [tram_leg(t(17, 50), t(18, 5))]}]
     if tram_only:  # stop to stop: next tram after the bike arrives
         assert departure >= DEP
         return [{"legs": [tram_leg(t(17, 52), t(18, 7))]}]
@@ -47,6 +49,13 @@ async def fake_journeys(origin, destination, departure, tram_only=False, bike=Fa
     return [{"legs": [walk(addr_o, BOARD, t(17, 45), t(17, 52)),
                       {**tram_leg(t(17, 53), t(18, 8)), "destination": sub, "line": {"name": "M10", "product": "tram"}},
                       walk(sub, {"type": "location", "address": "Graefestr", "latitude": 52.49, "longitude": 13.41}, t(18, 8), t(18, 33))]}]
+
+
+FAR = stop("900160010", "Frankfurter Tor (Berlin)", 52.5157, 13.4537)
+
+
+async def fake_nearby(lat, lon, metres):
+    return [BOARD, FAR]
 
 
 async def fake_bike(start, end):
@@ -58,6 +67,7 @@ async def fake_bike(start, end):
 def test_plan(monkeypatch):
     monkeypatch.setattr(sources, "journeys", fake_journeys)
     monkeypatch.setattr(sources, "bike_route", fake_bike)
+    monkeypatch.setattr(sources, "tram_stops_near", fake_nearby)
     result = asyncio.run(planner.plan_trip(ORIGIN, DEST, DEP))
     types = {o["type"]: o for o in result["options"]}
     assert set(types) == {"cycle", "transit", "bike_tram"}
@@ -76,6 +86,8 @@ def test_plan_survives_one_service_failing(monkeypatch):
         raise RuntimeError("down")
     monkeypatch.setattr(sources, "journeys", broken)
     monkeypatch.setattr(sources, "bike_route", fake_bike)
+    monkeypatch.setattr(sources, "tram_stops_near", broken)
     result = asyncio.run(planner.plan_trip(ORIGIN, DEST, DEP))
     assert [o["type"] for o in result["options"]] == ["cycle"]
+    assert set(result["problems"]) == {"transit", "bike_tram"}
     assert result["recommendation"] == "cycle"

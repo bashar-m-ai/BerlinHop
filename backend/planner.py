@@ -5,6 +5,7 @@
 3. bike_tram - your bike to a tram stop, bike on board a bike-friendly tram, bike to the end
 """
 import asyncio
+import logging
 import math
 from datetime import datetime, timedelta
 
@@ -12,17 +13,30 @@ from . import sources
 from .shortcut_finder import option_for, recommend
 
 BOARDING_BUFFER = timedelta(minutes=2)  # time to get the bike to the platform
+BIKE_REACH = 2500                        # metres: how far we will cycle to reach a tram stop
+MAX_BOARDING_STOPS = 3                   # how many of those stops we check properly
+log = logging.getLogger("berlinhop")
+
+
+class NoOption(Exception):
+    """A journey type that does not exist for this trip (not an error)."""
 
 
 async def plan_trip(origin: dict, destination: dict, departure: datetime) -> dict:
     """origin/destination: {"lat", "lon", "name"}."""
-    cycle_task = _cycle(origin, destination, departure)
-    transit_task = _transit(origin, destination, departure)
-    combined_task = _bike_tram(origin, destination, departure)
-    results = await asyncio.gather(cycle_task, transit_task, combined_task, return_exceptions=True)
-
+    results = await asyncio.gather(
+        _cycle(origin, destination, departure),
+        _transit(origin, destination, departure),
+        _bike_tram(origin, destination, departure),
+        return_exceptions=True,
+    )
     cycle, transit, combined = [r if isinstance(r, dict) else None for r in results]
-    problems = [type(r).__name__ for r in results if isinstance(r, Exception)]
+    problems = {}
+    for name, r in zip(("cycle", "transit", "bike_tram"), results):
+        if isinstance(r, Exception):
+            problems[name] = str(r) or type(r).__name__
+            if not isinstance(r, NoOption):
+                log.warning("%s failed: %r", name, r)
 
     options = [o for o in (combined, cycle, transit) if o]
     if not options:
@@ -62,7 +76,7 @@ async def _transit(origin, destination, departure):
     found = await sources.journeys(origin, destination, departure, results=3)
     found = [j for j in found if _public_legs(j)]
     if not found:
-        return None
+        raise NoOption("No public transport journey found")
     best = min(found, key=lambda j: _time(j["legs"][-1]["arrival"]))
     arrival = _time(best["legs"][-1]["arrival"])
     legs = [_vbb_leg(leg) for leg in best["legs"]]
@@ -79,33 +93,76 @@ async def _transit(origin, destination, departure):
 # ---------- 3. own bike + tram ----------
 
 async def _bike_tram(origin, destination, departure):
-    # Step 1: let VBB find which tram stops make sense for this trip (bike-friendly trams only)
-    found = await sources.journeys(origin, destination, departure, tram_only=True, bike=True, results=2)
-    pairs = []
-    for journey in found:
-        public = _public_legs(journey)
-        if not public:
-            continue
-        pair = (_stop(public[0]["origin"]), _stop(public[-1]["destination"]))
-        if pair[0]["id"] != pair[1]["id"] and pair not in pairs:
-            pairs.append(pair)
-    if not pairs:
-        return None
+    """Berlin Hop's own idea: with a bike you can reach tram stops that are too far to walk to.
 
-    # Step 2: for each pair, cycle to the stop, catch the next bike-friendly tram, cycle on
-    candidates = await asyncio.gather(
-        *[_bike_tram_via(origin, destination, departure, board, alight) for board, alight in pairs[:2]],
-        return_exceptions=True,
-    )
-    candidates = [c for c in candidates if isinstance(c, dict)]
-    return min(candidates, key=lambda c: c["minutes"]) if candidates else None
+    Step 1: find tram stops within cycling distance of the start (our search, not VBB's walking choice)
+    Step 2: for each, ask VBB which bike-friendly tram goes towards the destination and where to get off
+    Step 3: cycle to the stop, wait, ride with the bike, cycle to the destination; keep the best
+    """
+    pairs = []
+
+    # Step 1a: stops within cycling distance of the start, spread out (not all on one street corner)
+    nearby = await sources.tram_stops_near(origin["lat"], origin["lon"], BIKE_REACH)
+    boarding = []
+    for stop in nearby:
+        candidate = _stop(stop)
+        if all(_far_apart(candidate, b) for b in boarding):
+            boarding.append(candidate)
+        if len(boarding) == MAX_BOARDING_STOPS:
+            break
+
+    # Step 2: from each boarding stop, which tram (bikes allowed) goes towards the destination?
+    for board in boarding:
+        try:
+            found = await sources.journeys({"id": board["id"]}, destination, departure,
+                                           tram_only=True, bike=True, results=1)
+        except Exception:
+            continue
+        for journey in found:
+            public = _public_legs(journey)
+            if public:
+                alight = _stop(public[-1]["destination"])
+                if alight["id"] != board["id"] and (board, alight) not in pairs:
+                    pairs.append((board, alight))
+
+    # Step 1b: also keep VBB's own walking-based suggestion as one more candidate
+    try:
+        found = await sources.journeys(origin, destination, departure, tram_only=True, bike=True, results=1)
+        for journey in found:
+            public = _public_legs(journey)
+            if public:
+                pair = (_stop(public[0]["origin"]), _stop(public[-1]["destination"]))
+                if pair[0]["id"] != pair[1]["id"] and pair not in pairs:
+                    pairs.append(pair)
+    except Exception:
+        pass
+
+    if not pairs:
+        raise NoOption("No tram that allows bikes runs near this trip")
+
+    # Step 3: build each full journey with real cycling legs and the next real tram
+    candidates, errors = [], []
+    for board, alight in pairs[:3]:
+        try:
+            option = await _bike_tram_via(origin, destination, departure, board, alight)
+            if option:
+                candidates.append(option)
+        except Exception as error:
+            errors.append(str(error) or type(error).__name__)
+    if not candidates:
+        raise RuntimeError(errors[0] if errors else "No bike-friendly tram connection found")
+    return min(candidates, key=lambda c: (c["minutes"], c["cycling_minutes"]))
+
+
+def _far_apart(a, b, metres=250):
+    dlat = (a["lat"] - b["lat"]) * 111_000
+    dlon = (a["lon"] - b["lon"]) * 68_000  # at Berlin's latitude
+    return (dlat * dlat + dlon * dlon) ** 0.5 > metres
 
 
 async def _bike_tram_via(origin, destination, departure, board, alight):
-    to_stop, from_stop = await asyncio.gather(
-        sources.bike_route(_lonlat(origin), _lonlat(board)),
-        sources.bike_route(_lonlat(alight), _lonlat(destination)),
-    )
+    to_stop = await sources.bike_route(_lonlat(origin), _lonlat(board))
+    from_stop = await sources.bike_route(_lonlat(alight), _lonlat(destination))
     at_stop = departure + timedelta(seconds=to_stop["seconds"])
     found = await sources.journeys({"id": board["id"]}, {"id": alight["id"]}, at_stop + BOARDING_BUFFER,
                                    tram_only=True, bike=True, results=1)
@@ -125,7 +182,12 @@ async def _bike_tram_via(origin, destination, departure, board, alight):
     legs.append({"mode": "wait", "line": public[0]["line"]["name"], "from": board["name"], "to": board["name"],
                  "minutes": wait, "departure": at_stop.isoformat(), "arrival": tram_departure.isoformat(),
                  "live": False, "delay_min": None, "bike_on_board": False, "coords": []})
-    legs += [l for l in tram_legs if l["mode"] != "walk" or l["minutes"] > 0]
+    for leg in tram_legs:
+        if leg["mode"] == "walk":          # changing platform: you push your bike, you never walk without it
+            if leg["minutes"] == 0:
+                continue
+            leg["mode"] = "push"
+        legs.append(leg)
     legs.append(_bike_leg(alight["name"], destination["name"], from_stop, tram_arrival))
 
     return {

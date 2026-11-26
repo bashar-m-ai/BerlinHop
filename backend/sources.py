@@ -3,6 +3,7 @@
 - VBB REST API (v6.vbb.transport.rest): stop/address search and public transport journeys
 - BRouter (brouter.de): bicycle routes on OpenStreetMap
 """
+import asyncio
 from datetime import datetime
 
 import httpx
@@ -16,7 +17,12 @@ TRAM_ONLY = {
     "regional": "false", "express": "false", "ferry": "false",
 }
 
-client = httpx.AsyncClient(headers=HEADERS, timeout=15)
+client = httpx.AsyncClient(headers=HEADERS, timeout=20)
+
+# The free bike router rejects several requests at the same time from one server,
+# so we ask it one request at a time and remember answers we already have.
+_bike_lock = asyncio.Semaphore(1)
+_bike_cache: dict[str, dict] = {}
 
 
 async def search_places(query: str) -> list[dict]:
@@ -26,6 +32,16 @@ async def search_places(query: str) -> list[dict]:
     })
     response.raise_for_status()
     return response.json()
+
+
+async def tram_stops_near(lat: float, lon: float, metres: int) -> list[dict]:
+    """Tram stops within `metres` of a point, nearest first."""
+    response = await client.get(f"{VBB}/locations/nearby", params={
+        "latitude": lat, "longitude": lon, "distance": metres, "results": 40,
+        "stops": "true", "poi": "false", "linesOfStops": "false",
+    })
+    response.raise_for_status()
+    return [s for s in response.json() if (s.get("products") or {}).get("tram")]
 
 
 async def journeys(origin: dict, destination: dict, departure: datetime,
@@ -47,18 +63,32 @@ async def journeys(origin: dict, destination: dict, departure: datetime,
 
 async def bike_route(start: tuple[float, float], end: tuple[float, float]) -> dict:
     """start/end: (lon, lat). Returns seconds, metres and the line on the map."""
-    lonlats = f"{start[0]},{start[1]}|{end[0]},{end[1]}"
-    response = await client.get(BROUTER, params={
-        "lonlats": lonlats, "profile": "trekking", "alternativeidx": 0, "format": "geojson",
-    })
-    response.raise_for_status()
-    feature = response.json()["features"][0]
-    props = feature["properties"]
-    return {
-        "seconds": int(float(props["total-time"])),
-        "metres": int(float(props["track-length"])),
-        "coords": [[c[0], c[1]] for c in feature["geometry"]["coordinates"]],
-    }
+    lonlats = f"{start[0]:.5f},{start[1]:.5f}|{end[0]:.5f},{end[1]:.5f}"
+    if lonlats in _bike_cache:
+        return _bike_cache[lonlats]
+
+    last_error = "unknown"
+    for attempt in range(3):
+        async with _bike_lock:
+            try:
+                response = await client.get(BROUTER, params={
+                    "lonlats": lonlats, "profile": "trekking", "alternativeidx": 0, "format": "geojson",
+                })
+                if response.status_code == 200 and response.text.lstrip().startswith("{"):
+                    feature = response.json()["features"][0]
+                    props = feature["properties"]
+                    ride = {
+                        "seconds": int(float(props["total-time"])),
+                        "metres": int(float(props["track-length"])),
+                        "coords": [[c[0], c[1]] for c in feature["geometry"]["coordinates"]],
+                    }
+                    _bike_cache[lonlats] = ride
+                    return ride
+                last_error = f"bike router answered {response.status_code}: {response.text[:120]}"
+            except httpx.HTTPError as error:
+                last_error = f"bike router unreachable: {type(error).__name__}"
+        await asyncio.sleep(0.8 * (attempt + 1))
+    raise RuntimeError(last_error)
 
 
 def _place_params(prefix: str, place: dict) -> dict:
