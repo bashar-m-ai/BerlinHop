@@ -66,14 +66,28 @@ async def search(q: str = Query(min_length=2, max_length=80)):
             continue                                   # only Berlin and its edge
         name = (item.get("name") or item.get("address") or "").replace(" (Berlin)", "")
         plain_name = _plain(name)
-        if words and not any(w[:4] in plain_name for w in words):
+        if words and not _similar(words, plain_name):
             continue                                   # drop fuzzy matches that share nothing with the search
+        if any(_plain(x["name"]) == plain_name for x in places):
+            continue                                   # same place from both sources
         kind = "stop" if item.get("type") in ("stop", "station") else "poi" if item.get("poi") else "address"
         places.append({"name": name, "lat": lat, "lon": lon, "kind": kind})
         if len(places) == 8:
             break
-    _cache[key] = (time.time(), places)
+    if places:                                         # never remember an empty answer (it may be a hiccup)
+        _cache[key] = (time.time(), places)
     return places
+
+
+def _similar(words, name):
+    """Typo-friendly: 'grafestr', 'alfred jung', 'mollendorf' still match."""
+    from difflib import SequenceMatcher
+    parts = name.split()
+    for w in words:
+        for part in parts:
+            if w[:3] == part[:3] or SequenceMatcher(None, w, part[:len(w) + 2]).ratio() >= 0.72:
+                return True
+    return False
 
 
 def _plain(text):

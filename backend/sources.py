@@ -60,24 +60,15 @@ async def search_places(query: str) -> list[dict]:
         r.raise_for_status()
         return r.json()
 
-    tasks = {asyncio.create_task(vbb()): "vbb", asyncio.create_task(photon_search(query)): "photon"}
-    results = {}
-    try:
-        for done in asyncio.as_completed(list(tasks), timeout=6):
-            try:
-                found = await done
-            except Exception as error:
-                log.warning("search source failed: %r", error)
-                continue
-            if found:
-                results[len(results)] = found
-                break                                   # first good answer wins
-    except asyncio.TimeoutError:
-        pass
-    finally:
-        for t in tasks:
-            t.cancel()
-    return results.get(0, [])
+    async def safe(coro):
+        try:
+            return await asyncio.wait_for(coro, timeout=4)
+        except Exception as error:
+            log.warning("search source failed: %r", error)
+            return []
+
+    from_vbb, from_osm = await asyncio.gather(safe(vbb()), safe(photon_search(query)))   # both at once, max 4 s
+    return list(from_vbb) + list(from_osm)            # VBB first (stops), then OpenStreetMap (addresses, places)
 
 
 async def photon_search(query: str) -> list[dict]:
