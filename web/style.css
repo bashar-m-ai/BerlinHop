@@ -288,3 +288,18 @@ svg { width: 100%; height: 100%; display: block; }
 .card.cycle .c-label.bike_only { background: #212121; color: #fff; }
 .c-status { font-size: 11.5px; }
 .c-status { align-self: flex-start; margin-left: 0; }
+
+/* Journey strip */
+.strip { display: flex; gap: 3px; width: 100%; height: 30px; }
+.seg { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; border-radius: 8px; padding: 0 6px;
+  font-size: 12.5px; font-weight: 750; color: #fff; overflow: hidden; white-space: nowrap; }
+.seg b { font-weight: 800; }
+.seg-ico { display: inline-flex; align-items: center; font-weight: 800; }
+.seg-ico svg { width: 15px; height: 15px; }
+.seg.bike { background: #212121; }
+.seg.wait { background: #e4e4e9; color: #444; }
+.seg.walk { background: #c9c9cf; color: #333; }
+.seg.tram { background: var(--red); } .seg.subway { background: var(--blue); } .seg.suburban { background: var(--green); }
+.seg.bus, .seg.regional { background: #6b7280; }
+.c-compare { font-size: 14px; font-weight: 700; }
+.c-compare.good { color: #17692f; } .c-compare.cost { color: #a14f00; }

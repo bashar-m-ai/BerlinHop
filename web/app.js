@@ -225,44 +225,44 @@ function bigCard(o, options, cycle, transit) {
         <span class="c-title">${esc(title)}</span>
         <span class="c-time"><span class="c-min">${o.minutes}<small> min</small></span><span class="c-arr">Arrive ${clock(o.arrival)}</span></span>
       </span>
-      <span class="c-chips">${chipsFor(o, cycle, transit).join("")}</span>
+      ${strip(o)}
+      ${compareLine(o, cycle, transit)}
+      <span class="c-chips">${facts(o).join("")}</span>
       ${status.length ? `<span class="c-status">${status.join(" · ")}</span>` : ""}
     </button>`;
 }
 
-// Advantages (green) and trade-offs (amber) as short rounded chips
-function chipsFor(o, cycle, transit) {
-  const good = (icon, text) => `<span class="chip good">${IC[icon] || ""}${text}</span>`;
-  const cost = (icon, text) => `<span class="chip cost">${IC[icon] || ""}${text}</span>`;
-  const plain = (icon, text) => `<span class="chip">${IC[icon] || ""}${text}</span>`;
-  const chips = [];
-  const diff = (other) => other.minutes - o.minutes;
+// The journey as one bar: each piece sized by its minutes, so the trip is readable at a glance
+function strip(o) {
+  const parts = o.legs.filter((l) => l.minutes > 0 && l.mode !== "push");
+  const total = parts.reduce((t, l) => t + l.minutes, 0) || 1;
+  return `<span class="strip">${parts.map((l) => {
+    const width = Math.max(14, (l.minutes / total) * 100);
+    const kind = ["tram", "subway", "suburban", "bus", "regional"].includes(l.mode) ? l.mode : l.mode === "change" ? "wait" : l.mode;
+    const name = kind === "bike" ? IC.bike : kind === "wait" ? IC.wait : kind === "walk" ? IC.walk : esc(l.line || "");
+    return `<span class="seg ${kind}" style="flex:${width}"><span class="seg-ico">${name}</span><b>${l.minutes}</b></span>`;
+  }).join("")}</span>`;
+}
 
-  if (o.type === "cycle") {
-    if (transit && diff(transit) > 0) chips.push(good("clock", `${diff(transit)} min faster than transit`));
-    chips.push(good("bike", "No waiting"));
-    if (o.cycling_metres) chips.push(plain("bike", `${(o.cycling_metres / 1000).toFixed(1)} km`));
-    return chips.slice(0, 3);
-  }
-  // 1. time against cycling all the way (or against transit if there's no cycling route)
-  if (cycle) {
-    const d = diff(cycle);
-    chips.push(d > 0 ? good("clock", `${d} min faster than cycling`) : d < 0 ? cost("clock", `+${-d} min vs cycling`) : plain("clock", "Same time as cycling"));
-  } else if (transit && o.type !== "transit") {
-    const d = diff(transit);
-    if (d > 0) chips.push(good("clock", `${d} min faster than transit`));
-  }
-  // 2. effort
-  if (o.type === "bike_tram" && cycle) {
-    const less = cycle.cycling_minutes - o.cycling_minutes;
-    chips.push(less > 0 ? good("bike", `${less} min less pedalling`) : plain("bike", `${o.cycling_minutes} min cycling`));
-  } else if (o.type === "transit") {
-    chips.push(good("bike", "No cycling"));
-  }
-  // 3. changes or waiting, whichever matters more
-  if (o.wait_minutes >= 8) chips.push(cost("wait", `${o.wait_minutes} min waiting`));
-  else chips.push(o.transfers === 0 ? good("change", "No changes") : plain("change", o.transfers === 1 ? "1 change" : `${o.transfers} changes`));
-  return chips.slice(0, 3);
+// One plain sentence: faster or slower than the honest alternative
+function compareLine(o, cycle, transit) {
+  const other = o.type === "cycle" ? transit : cycle;
+  if (!other) return "";
+  const name = other.type === "cycle" ? "cycling all the way" : "public transport";
+  const d = other.minutes - o.minutes;
+  if (d > 0) return `<span class="c-compare good">${d} min faster than ${name}</span>`;
+  if (d < 0) return `<span class="c-compare cost">${-d} min slower than ${name}</span>`;
+  return `<span class="c-compare">Same time as ${name}</span>`;
+}
+
+// Plain facts, no maths
+function facts(o) {
+  const chip = (icon, text) => `<span class="chip">${IC[icon] || ""}${text}</span>`;
+  const out = [];
+  out.push(chip("bike", o.cycling_minutes ? `${o.cycling_minutes} min cycling` : "No cycling"));
+  if (o.type !== "cycle") out.push(chip("change", o.transfers === 0 ? "No changes" : o.transfers === 1 ? "1 change" : `${o.transfers} changes`));
+  if (o.type === "cycle") out.push(chip("wait", "No waiting"));
+  return out;
 }
 
 // One reason, next to the total: the honest trade-off against cycling all the way (or transit)
